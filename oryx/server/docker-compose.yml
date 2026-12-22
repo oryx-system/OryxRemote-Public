@@ -1,0 +1,42 @@
+# Oryx Remote 서버 (RustDesk 오픈소스 서버 hbbs/hbbr)
+# Synology Container Manager > 프로젝트 > 생성 에서 이 파일을 그대로 붙여 넣는다.
+# 자세한 순서는 같은 폴더의 NAS_SETUP.md 참고.
+#
+# - hbbs: ID/랑데부 서버 (21115/tcp, 21116/tcp+udp, 21118/tcp 웹소켓)
+# - hbbr: 중계 서버      (21117/tcp, 21119/tcp 웹소켓)
+# - 공개키·개인키는 hbbs가 처음 실행될 때 ./data 폴더에 자동으로 만든다(id_ed25519.pub = 빌드에 넣을 공개키).
+#   주의: Synology Container Manager는 ./data 폴더를 자동으로 만들지 않는다. 프로젝트를 만들기 전에 File Station에서
+#   docker/oryx-remote/data 폴더를 먼저 만든다(없으면 "Bind mount failed ... does not exist"로 시작 실패, 2026-11-17 확인).
+# - network_mode: host 를 쓰면 클라이언트의 실제 IP가 서버에 그대로 보여 P2P 연결이 잘 된다.
+
+services:
+  hbbs:
+    container_name: oryx-hbbs
+    image: rustdesk/rustdesk-server:1.1.16
+    command: hbbs -r oryxdatasafe.synology.me:21117
+    volumes:
+      - ./data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+
+  hbbr:
+    container_name: oryx-hbbr
+    image: rustdesk/rustdesk-server:1.1.16
+    command: hbbr
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+
+  # Oryx 자동 업데이트 파일 제공(지시서 4-13). ./update 폴더의 oryx-update.json과 설치 exe를 내려준다.
+  # 공유기에서 TCP 21120도 NAS로 포트포워딩해야 한다. ./update 폴더는 미리 만들어 둔다.
+  update:
+    container_name: oryx-update
+    image: nginx:1.27-alpine
+    volumes:
+      - ./update:/usr/share/nginx/html:ro
+    ports:
+      - 21120:80
+    restart: unless-stopped

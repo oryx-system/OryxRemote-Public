@@ -1,0 +1,173 @@
+# Oryx: 리눅스 ARM64(라즈베리파이 패널) .deb 빌드(수동 실행).
+# flutter-build.yml의 build-rustdesk-linux aarch64 단계를 옮기고, 패키징만 oryx/linux/build_deb.sh로 바꾼다.
+name: Oryx Linux ARM64
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch는 기본 브랜치에 이 파일이 있어야 쓸 수 있어, 개발 브랜치는 push로 돌린다.
+  push:
+    branches:
+      - feat/linux-arm64
+
+env:
+  RUST_VERSION: "1.75"
+  FLUTTER_VERSION: "3.24.5"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VCPKG_CMAKE_VERSION: "4.3.0"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  build-linux-arm64:
+    needs: [generate-bridge]
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /opt/ghc /usr/local/lib/android /usr/share/dotnet
+          sudo apt-get update -y
+          sudo apt-get install -y nasm libva-dev
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+
+      - name: Set Swap Space
+        uses: pierotofy/set-swap-space@49819abfb41bd9b44fb781159c033dba90353a7c # v1.0
+        with:
+          swap-size-gb: 12
+
+      - name: Disable rust bridge build
+        run: |
+          # only build cdylib
+          sed -i "s/\[\"cdylib\", \"staticlib\", \"rlib\"\]/\[\"cdylib\"\]/g" Cargo.toml
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      # vcpkg 2026.07.29's SPDX scripts require CMake 4.3+, but this ARM64 runner selects CMake 3.31.
+      - name: Install CMake for vcpkg
+        run: |
+          python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}"
+          echo "$(python3 -m site --user-base)/bin" >> "${GITHUB_PATH}"
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        run: |
+          if ! $VCPKG_ROOT/vcpkg install --triplet arm64-linux --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"; echo "======"; cat "$_1"; echo "======"; echo ""
+            done
+            exit 1
+          fi
+
+      - name: Build
+        uses: rustdesk-org/run-on-arch-action@d3fcfbb632b84cf7f6bc772bfaaa2c2f4f8789a8 # no release tag; commit 2026-05-26
+        with:
+          arch: aarch64
+          distro: ubuntu18.04
+          dockerRunArgs: |
+            --volume "${PWD}:/workspace"
+            --volume "/opt/artifacts:/opt/artifacts"
+          shell: /bin/bash
+          install: |
+            apt-get update -y
+            apt-get install -y \
+               build-essential clang cmake curl gcc git g++ \
+               libayatana-appindicator3-dev libasound2-dev libclang-10-dev \
+               libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
+               libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev \
+               libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-10-dev nasm \
+               ninja-build pkg-config python3 tree unzip wget xz-utils libssl-dev
+            # we have libopus compiled by us.
+            apt-get remove -y libopus-dev || true
+          run: |
+            set -e
+            git config --global --add safe.directory "*"
+            pushd /opt
+            wget -q -O rust.tar.gz https://static.rust-lang.org/dist/rust-${{ env.RUST_VERSION }}.0-aarch64-unknown-linux-gnu.tar.gz
+            tar -zxf rust.tar.gz && rm rust.tar.gz
+            pushd rust-${{ env.RUST_VERSION }}.0-aarch64-unknown-linux-gnu && ./install.sh > /dev/null && popd
+            rm -rf rust-${{ env.RUST_VERSION }}.0-aarch64-unknown-linux-gnu
+            popd
+
+            pushd /workspace
+            export VCPKG_ROOT=/opt/artifacts/vcpkg
+            cargo build --locked --lib --jobs 3 --features hwcodec,flutter,unix-file-copy-paste --release
+            rm -rf target/release/deps target/release/build ~/.cargo
+            popd
+
+            # arm64 리눅스는 공식 Flutter 대신 flutter-elinux를 쓴다(flutter-build.yml과 같음).
+            pushd /opt
+            wget -q https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${{ env.FLUTTER_VERSION }}-stable.tar.xz
+            tar xf flutter_linux_${{ env.FLUTTER_VERSION }}-stable.tar.xz
+            git clone https://github.com/sony/flutter-elinux.git
+            pushd flutter-elinux
+            git reset --hard ${{ env.FLUTTER_VERSION }}
+            bin/flutter-elinux doctor -v
+            bin/flutter-elinux precache --linux
+            popd
+            cp -R flutter/bin/cache/artifacts/engine/linux-x64/shader_lib flutter-elinux/flutter/bin/cache/artifacts/engine/linux-arm64
+            rm -rf flutter
+            pushd flutter-elinux/flutter
+            git apply /workspace/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+            popd
+            popd
+
+            pushd /workspace/flutter
+            /opt/flutter-elinux/bin/flutter-elinux build linux --verbose
+            popd
+
+            cd /workspace
+            bash oryx/linux/build_deb.sh flutter/build/linux/arm64/release/bundle out arm64
+            cp oryx/linux/install.sh out/
+
+      - name: Upload deb
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: OryxRemote-linux-arm64
+          path: out/
+
+      # 실제 ARM64에서 설치하고, 가상 화면(X11)으로 원격 받기가 뜨는지 본다.
+      - name: Smoke test
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y xvfb dbus-x11 ./out/oryxremote_*_arm64.deb
+          oryxremote --version
+          systemctl is-enabled oryxremote
+          systemctl is-active oryxremote
+          # 화면 로그인이 없는 곳이라 서비스 대신 직접 띄운다. 서비스가 이 프로세스를 정리하므로 먼저 멈춘다.
+          sudo systemctl stop oryxremote
+          Xvfb :99 -screen 0 1024x600x24 &
+          sleep 2
+          DISPLAY=:99 dbus-launch oryxremote --server > server.log 2>&1 &
+          ok=
+          for i in $(seq 1 60); do
+            if ss -ltn | grep -q ':21118 '; then ok=1; break; fi
+            sleep 1
+          done
+          ps -C oryxremote -o pid,pcpu,rss,args || true
+          if [ -z "$ok" ]; then
+            cat server.log; find ~/.local/share/logs -type f | xargs -r tail -n 80
+            exit 1
+          fi

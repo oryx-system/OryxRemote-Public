@@ -1,0 +1,14 @@
+name: Flutter Tag Build
+
+# Oryx: 버전 태그 자동 실행은 끈다(전체 플랫폼 빌드라 비용이 크다). 필요하면 수동 실행.
+on:
+  workflow_dispatch:
+
+jobs:
+  run-flutter-tag-build:
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: ${{ github.ref_name }}
+      publish-update-metadata: ${{ github.repository == 'rustdesk/rustdesk' }}

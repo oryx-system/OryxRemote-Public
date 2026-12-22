@@ -1,0 +1,136 @@
+#!/bin/bash
+# Oryx Remote: 라즈베리파이 패널 설정과 점검.
+set -uo pipefail
+
+APP=oryxremote
+LIGHTDM=/etc/lightdm/lightdm.conf
+
+usage() {
+    cat <<'USAGE'
+사용: sudo oryxremote-setup [옵션]
+
+  옵션 없이          화면을 X11로 바꾸고 자동 로그인을 켠 뒤 상태를 보여 준다
+  --auto-approve on|off
+                     on  : 접속 코드와 현장 승인 없이 바로 접속된다(무인 패널).
+                           Oryx Remote와 이 패널의 ID를 아는 사람은 누구나 접속할 수 있다.
+                     off : 접속 코드를 넣고 패널 화면에서 허용해야 한다(기본)
+  --view-only on|off on이면 원격에서 화면만 보고 조작은 못 한다(기본 off)
+  --keep-display     화면 방식(X11)과 자동 로그인을 건드리지 않는다
+  --status           바꾸지 않고 상태만 보여 준다
+USAGE
+}
+
+APPROVE= VIEW_ONLY= DISPLAY_SETUP=1 STATUS_ONLY=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --auto-approve|--view-only)
+            case "${2:-}" in on|off) ;; *) usage; exit 2 ;; esac
+            if [ "$1" = --auto-approve ]; then APPROVE=$2; else VIEW_ONLY=$2; fi
+            shift ;;
+        --keep-display) DISPLAY_SETUP= ;;
+        --status) STATUS_ONLY=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage; exit 2 ;;
+    esac
+    shift
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "관리자 권한이 필요합니다: sudo oryxremote-setup" >&2
+    exit 1
+fi
+
+FAILED=0 REBOOT=
+
+seat_session() {
+    loginctl show-seat seat0 -p ActiveSession --value 2>/dev/null
+}
+
+session_type() {
+    local s
+    s=$(seat_session)
+    [ -n "$s" ] && loginctl show-session "$s" -p Type --value 2>/dev/null
+}
+
+setup_display() {
+    if ! command -v raspi-config >/dev/null; then
+        echo "raspi-config가 없습니다. 화면을 X11로 쓰는지 직접 확인하세요."
+        FAILED=1
+        return
+    fi
+    if [ -z "${SUDO_USER:-}" ] || [ "$SUDO_USER" = root ]; then
+        echo "자동 로그인할 사용자를 알 수 없습니다. 패널 사용자로 로그인해 sudo로 실행하세요."
+        FAILED=1
+        return
+    fi
+    local before
+    before=$(md5sum "$LIGHTDM" 2>/dev/null)
+    raspi-config nonint do_wayland W1
+    raspi-config nonint do_boot_behaviour B4
+    if ! grep -Eq '^autologin-session=(rpd-x|LXDE-pi-x)$' "$LIGHTDM" ||
+        ! grep -Eq "^autologin-user=$SUDO_USER\$" "$LIGHTDM"; then
+        echo "X11 또는 자동 로그인으로 바꾸지 못했습니다. raspi-config 화면에서 직접 바꾸세요."
+        FAILED=1
+        return
+    fi
+    if [ "$before" != "$(md5sum "$LIGHTDM")" ] || [ "$(session_type)" = wayland ]; then
+        REBOOT=1
+    fi
+}
+
+# 설정은 화면 세션에서 도는 --server가 저장한다. 방금 설치했으면 뜰 때까지 기다리고, 다시 읽어 확인한다.
+set_option() {
+    local i
+    for i in $(seq 1 30); do
+        "$APP" --option "$1" "$2" >/dev/null 2>&1
+        if [ "$("$APP" --option "$1" 2>/dev/null | tail -n 1)" = "$2" ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "설정하지 못했습니다: $1. 재부팅한 뒤 다시 실행하세요."
+    FAILED=1
+}
+
+show_status() {
+    echo "서비스      : $(systemctl is-active $APP) / 부팅 때 자동 시작 $(systemctl is-enabled $APP 2>/dev/null)"
+    echo "화면 방식   : $(session_type || true)"
+    if pgrep -f "$APP --server" >/dev/null; then
+        echo "원격 받기   : 동작 중"
+    else
+        echo "원격 받기   : 멈춤(화면에 로그인되어 있어야 합니다)"
+    fi
+    echo "ID          : $("$APP" --get-id 2>/dev/null | tail -n 1)"
+    if [ "$("$APP" --option oryx-auto-approve 2>/dev/null | tail -n 1)" = Y ]; then
+        echo "접속 승인   : 자동 승인(코드 없이 접속됨)"
+    else
+        echo "접속 승인   : 접속 코드 + 패널에서 허용"
+    fi
+    if [ "$("$APP" --option enable-keyboard 2>/dev/null | tail -n 1)" = N ]; then
+        echo "원격 조작   : 보기 전용"
+    else
+        echo "원격 조작   : 허용"
+    fi
+    echo "사용량      :"
+    ps -C "$APP" -o pcpu=,rss=,args= |
+        awk '{ printf "  CPU %s%%  메모리 %d MB  %s %s\n", $1, $2 / 1024, $3, $4 }'
+}
+
+if [ -z "$STATUS_ONLY" ]; then
+    case "$APPROVE" in
+        on) set_option oryx-auto-approve Y ;;
+        off) set_option oryx-auto-approve N ;;
+    esac
+    case "$VIEW_ONLY" in
+        on) set_option enable-keyboard N ;;
+        off) set_option enable-keyboard Y ;;
+    esac
+    [ -n "$DISPLAY_SETUP" ] && setup_display
+fi
+
+show_status
+if [ -n "$REBOOT" ]; then
+    echo
+    echo "화면 방식이 바뀌었습니다. 재부팅하세요: sudo reboot"
+fi
+exit $FAILED

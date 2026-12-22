@@ -1,0 +1,13 @@
+name: Flutter Nightly Build
+
+# Oryx: 매일 자동 빌드는 끈다(Oryx 배포는 release.py와 oryx-android로 한다). 필요하면 수동 실행.
+on:
+  workflow_dispatch:
+
+jobs:
+  run-flutter-nightly-build:
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: "nightly"

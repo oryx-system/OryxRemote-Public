@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Oryx: NAS에서 받은 업데이트 APK를 설치 화면에 넘기는 경로(OryxApkUpdate.kt) -->
+<paths>
+    <cache-path name="oryx_update" path="oryx_update/" />
+</paths>
