@@ -28,4 +28,12 @@ object FFI {
     external fun getBuildinOption(key: String): String
     external fun onClipboardUpdate(clips: ByteBuffer)
     external fun isServiceClipboardEnabled(): Boolean
+
+    // Oryx: USB 랜(src/oryx_usb_lan.rs)
+    external fun oryxLanStart(mac: ByteArray)
+    external fun oryxLanStop()
+    external fun oryxLanInput(frame: ByteArray)
+    external fun oryxLanOutput(timeoutMs: Int): ByteArray?
+    external fun oryxLanTest(address: String): String
+    external fun oryxUsbConfigure(fd: Int, interfaces: Int, configuration: Int): Int
 }

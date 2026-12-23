@@ -125,6 +125,15 @@ jobs:
           cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked
           ./flutter/${{ matrix.job.script }}
 
+      # 이것만 받으면 Kotlin·Dart 수정은 PC에서 몇 분 만에 다시 빌드할 수 있다.
+      - name: Upload native library
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: librustdesk-${{ matrix.job.arch }}
+          path: |
+            target/${{ matrix.job.target }}/release/liblibrustdesk.so
+            ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.job.ndk_lib }}/libc++_shared.so
+
       - name: Build apk
         shell: bash
         env:
@@ -159,9 +168,24 @@ jobs:
           popd
           mkdir -p out
           mv flutter/build/app/outputs/flutter-apk/app-${{ matrix.job.abi }}-release.apk out/OryxRemote-android-${{ matrix.job.arch }}.apk
+          # 터널 전용 앱(Oryx Tunnel). Rust 라이브러리는 같은 것을 쓰므로 몇 분만 더 걸린다.
+          export ORYX_TUNNEL_APP=Y
+          read -r TUNNEL_NAME TUNNEL_CODE < oryx/TUNNEL_VERSION
+          pushd flutter
+          flutter build apk --release --target-platform ${{ matrix.job.platform }} --split-per-abi \
+            --dart-define=ORYX_TUNNEL_APP=true --dart-define="ORYX_TUNNEL_VERSION=$TUNNEL_NAME" \
+            --build-name "$TUNNEL_NAME" --build-number "$TUNNEL_CODE"
+          popd
+          mv flutter/build/app/outputs/flutter-apk/app-${{ matrix.job.abi }}-release.apk out/OryxTunnel-android-${{ matrix.job.arch }}.apk
 
       - name: Upload apk
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: OryxRemote-android-${{ matrix.job.arch }}
           path: out/OryxRemote-android-${{ matrix.job.arch }}.apk
+
+      - name: Upload tunnel apk
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: OryxTunnel-android-${{ matrix.job.arch }}
+          path: out/OryxTunnel-android-${{ matrix.job.arch }}.apk

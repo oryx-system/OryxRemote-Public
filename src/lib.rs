@@ -85,6 +85,14 @@ pub use oryx_mobile_stub::{oryx_record, oryx_update};
 mod port_forward;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod oryx_tunnel;
+#[cfg(target_os = "android")]
+mod oryx_android;
+#[cfg(any(target_os = "android", test))]
+mod oryx_usb_lan;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod oryx_vlan;
+#[cfg(windows)]
+pub mod oryx_vlan_win;
 mod port_forward_mux;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

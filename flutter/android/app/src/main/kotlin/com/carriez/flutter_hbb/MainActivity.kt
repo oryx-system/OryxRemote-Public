@@ -299,6 +299,11 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                         return@setMethodCallHandler
                     }
+                    if (OryxTunnel.isTunnelApp(this)) {
+                        OryxTunnel.startService(this)
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
                     requestMediaProjection()
                     result.success(true)
                 }
@@ -675,6 +680,8 @@ class MainActivity : FlutterActivity() {
                 "on_voice_call_closed" -> {
                     onVoiceCallClosed()
                 }
+                "oryx_tunnel_networks", "oryx_tunnel_test", "oryx_tunnel_usb", "oryx_tunnel_settings" ->
+                    OryxTunnel.handleCall(this, call.method, call.arguments, result)
                 else -> {
                     result.error("-1", "No such method", null)
                 }

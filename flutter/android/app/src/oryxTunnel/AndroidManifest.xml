@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Oryx Tunnel(터널 전용 앱): main 매니페스트에서 화면 공유·원격 조작·녹음·자체 업데이트 권한을 뺀다.
+     app/build.gradle이 ORYX_TUNNEL_APP=Y일 때만 쓴다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 인터넷 없는 와이파이·USB 랜과 LTE를 함께 켜 둔다(OryxTunnel.kt) -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- USB 랜 어댑터를 앱이 직접 쓴다(OryxUsbLan.kt) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+
+    <application
+        android:label="Oryx Tunnel"
+        tools:replace="android:label">
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.oryx_update"
+            tools:node="remove" />
+        <receiver android:name=".BootReceiver" tools:node="remove" />
+        <service android:name=".InputService" tools:node="remove" />
+        <service android:name=".FloatingWindowService" tools:node="remove" />
+        <activity android:name=".PermissionRequestTransparentActivity" tools:node="remove" />
+
+        <!-- rustdesk:// 링크는 받지 않는다. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|navigation"
+            android:exported="true"
+            android:hardwareAccelerated="true"
+            android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:windowSoftInputMode="adjustResize"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/oryx_usb_lan" />
+        </activity>
+
+        <service
+            android:name=".MainService"
+            android:foregroundServiceType="specialUse"
+            tools:replace="android:foregroundServiceType">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a user-started tunnel open so an engineer the user approves can reach the PLC or HMI on the local network through this phone. The user turns it on and off in the app."
+                tools:replace="android:value" />
+        </service>
+    </application>
+</manifest>

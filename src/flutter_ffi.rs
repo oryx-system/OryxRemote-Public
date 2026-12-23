@@ -2788,6 +2788,10 @@ pub fn main_get_common(key: String) -> String {
     if key == "oryx-tunnels" {
         return crate::oryx_tunnel::status();
     }
+    #[cfg(windows)]
+    if key == "oryx-vlan" {
+        return crate::oryx_vlan_win::status();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
@@ -2897,6 +2901,10 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    #[cfg(windows)]
+    if _key == "oryx-vlan" {
+        return crate::oryx_vlan_win::set(&_value);
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {

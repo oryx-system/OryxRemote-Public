@@ -160,6 +160,7 @@ winreg = "0.11"
 windows-service = "0.6"
 virtual_display = { path = "libs/virtual_display" }
 remote_printer = { path = "libs/remote_printer" }
+smoltcp = { version = "0.11", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"] }
 impersonate_system = { git = "https://github.com/rustdesk-org/impersonate-system" }
 shared_memory = "0.12"
 tauri-winrt-notification = "0.1"
@@ -221,6 +222,7 @@ openssl = { version = "0.10", features = ["vendored"] }
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
 jni = "0.21"
+smoltcp = { version = "0.11", default-features = false, features = ["std", "medium-ethernet", "proto-ipv4", "socket-tcp", "iface-max-addr-count-8", "iface-neighbor-cache-count-32"] }
 android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 
 [workspace]
@@ -285,6 +287,7 @@ os-version = "0.2"
 hound = "3.5"
 docopt = "1.1"
 tokio = { version = "1.44", features = ["test-util"] }
+smoltcp = { version = "0.11", default-features = false, features = ["std", "medium-ethernet", "medium-ip", "proto-ipv4", "socket-tcp", "iface-max-addr-count-8", "iface-neighbor-cache-count-32"] }
 
 [package.metadata.bundle]
 name = "RustDesk"

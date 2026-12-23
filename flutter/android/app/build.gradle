@@ -125,11 +125,23 @@ android {
     }
 }
 
+// Oryx: 같은 소스로 터널 전용 앱(Oryx Tunnel)을 만든다. flutter에는 --dart-define=ORYX_TUNNEL_APP=true를 함께 준다.
+if (System.getenv('ORYX_TUNNEL_APP') == 'Y') {
+    android {
+        defaultConfig.applicationId "com.oryxdatasafe.tunnel"
+        sourceSets.release {
+            manifest.srcFile 'src/oryxTunnel/AndroidManifest.xml'
+            res.srcDirs += 'src/oryxTunnel/res'
+        }
+    }
+}
+
 flutter {
     source '../..'
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
     implementation 'com.google.protobuf:protobuf-javalite:3.20.1'
     implementation "androidx.media:media:1.6.0"

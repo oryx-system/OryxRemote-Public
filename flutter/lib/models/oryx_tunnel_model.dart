@@ -33,11 +33,15 @@ class OryxTunnel {
   final Set<String> addrs;
   final FFI ffi;
 
+  /// 가상 랜카드가 쓰는 입구. 기기 IP → 입구 주소.
+  final Map<String, String> lan;
+
   /// 실제로 열린 입구만 들어 있다.
   final Map<String, OryxTunnelEntry> entries = {};
   String error = '';
 
-  OryxTunnel(this.equipmentId, this.peerId, this.addrs, this.ffi);
+  OryxTunnel(this.equipmentId, this.peerId, this.addrs, this.ffi,
+      [this.lan = const {}]);
 
   bool isBusy(String addr) => entries[addr]?.busy(DateTime.now()) ?? false;
 
@@ -49,6 +53,18 @@ class OryxTunnel {
   }
 }
 
+/// 가상 랜카드(Rust `oryx_vlan`)가 쓸 규칙: 기기 IP마다 하나. 포트에 상관없이 그 기기 전체로 통한다.
+const _kLanPort = 47110;
+List<List<dynamic>> oryxLanRules(List<List<dynamic>> rules) {
+  final slots = <String, int>{};
+  for (final r in rules) {
+    slots.putIfAbsent('${r[1]}', () => (r[0] as int) >> 16);
+  }
+  return slots.entries
+      .map((e) => [(e.value << 16) | _kLanPort, 'LAN:${e.key}', 1])
+      .toList();
+}
+
 /// Oryx: 장비 터널을 별도 창 없이 메인 창에서 연다. 화면은 '장비 터널' 탭이 그린다.
 class OryxTunnels extends ChangeNotifier {
   final Map<String, OryxTunnel> _open = {};
@@ -57,6 +73,20 @@ class OryxTunnels extends ChangeNotifier {
   String _shown = '';
   // 비밀번호처럼 답이 필요한 창을 띄운 장비. 그 창의 '취소'는 이 터널을 닫는다.
   String? _asking;
+
+  /// 가상 랜카드를 쓰는 장비. 이 PC에 하나만 켠다.
+  String? lanOwner;
+  String lanState = '';
+  String lanDetail = '';
+
+  /// 가상 랜카드를 켠다. null이면 끈다. 켤 때 Windows가 관리자 허용을 묻는다.
+  void setLan(OryxTunnel? t) {
+    lanOwner = t?.equipmentId;
+    lanState = t == null ? '' : 'starting';
+    lanDetail = '';
+    bind.mainSetCommon(key: 'oryx-vlan', value: jsonEncode(t?.lan ?? {}));
+    notifyListeners();
+  }
 
   bool get isEmpty => _open.isEmpty;
   OryxTunnel? of(String equipmentId) => _open[equipmentId];
@@ -68,18 +98,26 @@ class OryxTunnels extends ChangeNotifier {
   Future<void> open(
       String equipmentId, String peerId, List<List<dynamic>> rules,
       {String? connToken, String loginMethod = ''}) async {
-    final addrs =
-        rules.map((r) => '127.0.0.${r[0] >> 16}:${r[0] & 0xFFFF}').toSet();
+    String entry(List<dynamic> r) =>
+        '127.0.0.${r[0] >> 16}:${r[0] & 0xFFFF}';
+    final addrs = rules.map(entry).toSet();
+    final lanRules = isWindows ? oryxLanRules(rules) : <List<dynamic>>[];
+    final lan = {
+      for (final r in lanRules) '${r[1]}'.substring('LAN:'.length): entry(r)
+    };
     // 터널 규칙은 현장 PC마다 하나라서 같은 PC의 터널은 한 번에 하나만 연다.
     // 입구가 겹치는 다른 PC의 터널도 닫는다. 두면 프로그램이 엉뚱한 PC의 기기에 붙을 수 있다.
     for (final t in _open.values
-        .where((t) => t.peerId == peerId || t.addrs.any(addrs.contains))
+        .where((t) =>
+            t.peerId == peerId ||
+            t.addrs.any(addrs.contains) ||
+            t.lan.values.any(lan.containsValue))
         .toList()) {
       await close(t.equipmentId);
       await Future.delayed(const Duration(milliseconds: 300));
     }
-    bind.mainOryxSetPeerTunnels(id: peerId, json: jsonEncode(rules));
-    final t = OryxTunnel(equipmentId, peerId, addrs, FFI(null));
+    bind.mainOryxSetPeerTunnels(id: peerId, json: jsonEncode([...rules, ...lanRules]));
+    final t = OryxTunnel(equipmentId, peerId, addrs, FFI(null), lan);
     _open[equipmentId] = t;
     _shown = '';
     t.ffi.start(peerId,
@@ -96,6 +134,7 @@ class OryxTunnels extends ChangeNotifier {
     final t = _open.remove(equipmentId);
     if (t == null) return;
     if (_asking == equipmentId) _asking = null;
+    if (lanOwner == equipmentId) setLan(null);
     if (_open.isEmpty) {
       _poll?.cancel();
       _poll = null;
@@ -113,6 +152,15 @@ class OryxTunnels extends ChangeNotifier {
       debugPrint('oryx tunnel status: $e');
       return;
     }
+    if (lanOwner != null) {
+      try {
+        final lan = jsonDecode(bind.mainGetCommonSync(key: 'oryx-vlan'));
+        lanState = lan['state'];
+        lanDetail = lan['detail'];
+      } catch (e) {
+        debugPrint('oryx virtual lan status: $e');
+      }
+    }
     final now = DateTime.now();
     for (final t in _open.values) {
       for (final a in t.addrs) {
@@ -128,8 +176,11 @@ class OryxTunnels extends ChangeNotifier {
       if (t.state == OryxTunnelState.busy) t.error = '';
     }
     final shown = _open.values
-        .map((t) => '${t.state} ${t.entries.keys.map((a) => '$a${t.isBusy(a)}')}')
-        .join();
+            .map((t) =>
+                '${t.state} ${t.entries.keys.map((a) => '$a${t.isBusy(a)}')}')
+            .join() +
+        lanState +
+        lanDetail;
     if (shown != _shown) {
       _shown = shown;
       notifyListeners();

@@ -154,6 +154,9 @@ Future<void> oryxConnectEquipment(OryxEquipment e,
 String _tunnelError(String text) {
   final addr =
       RegExp(r'^Failed to access remote (\S+)\. ').firstMatch(text)?.group(1);
+  if (addr != null && addr.startsWith('LAN:')) {
+    return translate('oryx-vlan-old-peer');
+  }
   return addr == null
       ? translate(text)
       : translate('oryx-tunnel-unreachable').replaceFirst('{}', addr);
@@ -525,6 +528,37 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
     );
   }
 
+  /// 가상 랜카드 켜기·끄기. 포트 하나로는 되지 않는 프로그램(M2I 전송 등)이 기기의 원래 IP로 붙는다.
+  Widget _virtualLan(OryxTunnel t) {
+    final state =
+        oryxTunnels.lanOwner == t.equipmentId ? oryxTunnels.lanState : '';
+    final on = state == 'on' || state == 'starting';
+    final detail = oryxTunnels.lanDetail;
+    final text = translate('oryx-vlan-${state.isEmpty ? 'tip' : state}')
+        .replaceFirst('{}', t.lan.keys.join(', '));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: SwitchListTile(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+                color: state == 'on'
+                    ? Colors.green
+                    : Colors.grey.withOpacity(0.5))),
+        value: on,
+        title: Text(translate('oryx-vlan'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+        subtitle: Text(
+            state == 'failed' && detail.isNotEmpty
+                ? '$text\n${translate(detail)}'
+                : text,
+            style: TextStyle(
+                fontSize: 12, color: state == 'failed' ? Colors.red : null)),
+        onChanged: (v) => oryxTunnels.setLan(v ? t : null),
+      ),
+    );
+  }
+
   /// 기기 이름 아래에 보여 줄 접속 주소. 통로가 열려 있을 때만 나온다.
   Widget _deviceEntry(OryxTunnel t, OryxDevice d) {
     final addr = '${d.entry}:${d.port}';
@@ -638,6 +672,7 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
         ),
         const SizedBox(height: 16),
         if (tunnel != null) _tunnelStatus(context, tunnel),
+        if (tunnel != null && tunnel.lan.isNotEmpty) _virtualLan(tunnel),
         Container(
           decoration: BoxDecoration(
               border: Border.all(color: border),

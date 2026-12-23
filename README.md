@@ -17,6 +17,7 @@
 | 업데이트 | `oryxdatasafe.synology.me` TCP 21120에서 새 버전을 확인해 자동으로 설치합니다. 서명을 확인한 파일만 설치합니다. 설정에서 끌 수 있습니다. |
 | 같은 네트워크 접속 | TCP 21118. 서버를 거치지 않고 IP로 접속합니다. |
 | 설치 | Windows 서비스로 설치되어 PC를 켜면 함께 실행됩니다. |
+| 가상 랜카드 | 장비 터널에서 스위치를 켜고 관리자 허용을 눌렀을 때만 Wintun 드라이버로 가상 랜카드를 만듭니다. 끄거나 연결을 끊으면 사라집니다. |
 
 ## 사용 방법
 
@@ -32,6 +33,7 @@
 - RustDesk 원저작권: Copyright © Purslane Tech Pte. Ltd. and RustDesk contributors
 - 고친 부분: Copyright © 2026 Oryx Datasafe
 - RustDesk의 원래 안내문: [README-RustDesk.md](README-RustDesk.md)
+- 가상 랜카드 드라이버(`wintun.dll`): Copyright © WireGuard LLC. 고치지 않은 공식 파일이며 [별도 사용 조건](oryx/wintun/LICENSE.txt)을 따릅니다.
 - Windows 빌드 방법: [oryx/BUILD_WINDOWS.md](oryx/BUILD_WINDOWS.md)
 
 `libs/hbb_common`은 서브모듈입니다. `git clone --recursive`로 받으세요.

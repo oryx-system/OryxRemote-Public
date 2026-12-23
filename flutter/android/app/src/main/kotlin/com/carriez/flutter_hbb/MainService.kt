@@ -47,7 +47,6 @@ import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
 
-const val DEFAULT_NOTIFY_TITLE = "Oryx Remote"
 const val DEFAULT_NOTIFY_TEXT = "Service is running"
 const val DEFAULT_NOTIFY_ID = 1
 const val NOTIFY_ID_OFFSET = 100
@@ -107,7 +106,7 @@ class MainService : Service() {
             "is_start" -> {
                 isStart.toString()
             }
-            else -> ""
+            else -> OryxTunnel.getByName(this, name)
         }
     }
 
@@ -350,6 +349,14 @@ class MainService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d("whichService", "this service: ${Thread.currentThread()}")
         super.onStartCommand(intent, flags, startId)
+        // Oryx: 터널 전용 앱은 화면을 쓰지 않으므로 화면 공유 동의를 묻지 않고 바로 켠다.
+        if (OryxTunnel.isTunnelApp(this)) {
+            createForegroundNotification()
+            OryxTunnel.keepNetworks(this)
+            _isReady = true
+            checkMediaPermission()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACT_INIT_MEDIA_PROJECTION_AND_SERVICE) {
             if (intent.getBooleanExtra(EXT_INIT_FROM_BOOT, false)) {
                 FFI.startService()
@@ -675,6 +682,7 @@ class MainService : Service() {
 
     fun destroy() {
         Log.d(logTag, "destroy service")
+        OryxTunnel.releaseNetworks(this)
         _isReady = false
         _isAudioStart = false
 
@@ -821,12 +829,12 @@ class MainService : Service() {
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channelId = "RustDesk"
-            val channelName = "Oryx Remote Service"
+            val channelName = "${OryxTunnel.appLabel(this)} Service"
             val channel = NotificationChannel(
                 channelId,
                 channelName, NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Oryx Remote Service Channel"
+                description = "$channelName Channel"
             }
             channel.lightColor = Color.BLUE
             channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -857,7 +865,7 @@ class MainService : Service() {
             .setDefaults(Notification.DEFAULT_ALL)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentTitle(DEFAULT_NOTIFY_TITLE)
+            .setContentTitle(OryxTunnel.appLabel(this))
             .setContentText(translate(DEFAULT_NOTIFY_TEXT))
             .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
@@ -987,7 +995,7 @@ class MainService : Service() {
     }
 
     private fun setTextNotification(_title: String?, _text: String?) {
-        val title = _title ?: DEFAULT_NOTIFY_TITLE
+        val title = _title ?: OryxTunnel.appLabel(this)
         val text = _text ?: translate(DEFAULT_NOTIFY_TEXT)
         val notification = notificationBuilder
             .clearActions()

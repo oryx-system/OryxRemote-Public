@@ -222,6 +222,8 @@ def main():
             sys.exit("빌드 결과가 없습니다")
 
     remove_printer_driver()
+    # 가상 랜카드(src/oryx_vlan_win.rs) 드라이버. 사용 조건은 같은 폴더의 LICENSE.txt에 있다.
+    shutil.copy2(os.path.join(ROOT, "oryx", "wintun", "wintun.dll"), RELEASE_DIR)
     run([sys.executable, "generate.py", "-f", RELEASE_DIR, "-o", ".",
          "-e", os.path.join(RELEASE_DIR, "OryxRemote.exe")],
         cwd=os.path.join(ROOT, "libs", "portable"), env=env)
