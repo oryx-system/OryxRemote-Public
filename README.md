@@ -1,6 +1,6 @@
 # Oryx Remote
 
-현장 PC 화면을 보며 지원하고, 그 PC에 연결된 PLC·터치까지 이어 주는 Windows용 원격 지원 프로그램입니다. [RustDesk](https://github.com/rustdesk/rustdesk) 1.5.3을 고쳐 만들었습니다.
+현장 PC 화면을 보며 지원하고, 그 PC에 연결된 PLC·HMI까지 이어 주는 Windows용 원격 지원 프로그램입니다. [RustDesk](https://github.com/rustdesk/rustdesk) 1.5.3을 고쳐 만들었습니다.
 
 - 설치 파일: [Releases](https://github.com/oryx-system/OryxRemote-Public/releases)
 - 소개: [oryxdatasafe.co.kr](https://oryxdatasafe.co.kr/#free-tools/oryx-remote)
@@ -24,7 +24,15 @@
 1. 현장 PC와 지원하는 PC에 설치합니다.
 2. 현장 화면에 보이는 ID와 접속 코드를 지원하는 사람에게 알려 줍니다.
 3. 지원하는 사람이 ID와 코드를 입력하면, 현장에서 **허용**을 누릅니다.
-4. PLC·터치에 연결할 때는 원격 화면의 터널 버튼을 누르고, 표시된 주소를 PLC·터치 프로그램에 입력합니다.
+4. PLC·HMI에 연결할 때는 원격 화면의 터널 버튼을 누르고, 표시된 주소를 PLC·HMI 프로그램에 입력합니다.
+
+## Android 터널 앱 (Oryx Remote Tunnel)
+
+노트북이 없는 현장에서 휴대폰을 거쳐 PLC·HMI에 접속하게 해 주는 앱입니다. 이름이 `tunnel-v`로 시작하는 릴리스에 있습니다. Google Play에 등록되기 전까지 임시로 APK를 제공합니다.
+
+- 설치와 사용 방법: [oryxdatasafe.co.kr](https://oryxdatasafe.co.kr/#free-tools/oryx-remote-tunnel)
+- 개인정보처리방침: [oryxdatasafe.co.kr/oryx-tunnel/privacy](https://oryxdatasafe.co.kr/oryx-tunnel/privacy)
+- 접속 서버: `oryxdatasafe.synology.me`. 자동 업데이트는 없습니다.
 
 ## 소스 코드와 라이선스
 

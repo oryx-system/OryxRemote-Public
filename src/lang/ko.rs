@@ -1049,7 +1049,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("This device only accepts equipment tunnels.", "이 휴대폰은 장비 터널만 받습니다. PC에서 '장비 터널'로 연결하세요."),
         ("oryx-tn-start", "터널 켜기"),
         ("oryx-tn-stop", "터널 끄기"),
-        ("oryx-tn-off-tip", "켜면 허용한 PC가 이 휴대폰을 거쳐 현장 장비(PLC·터치)에 연결할 수 있습니다. 휴대폰 화면은 공유되지 않습니다."),
+        ("oryx-tn-off-tip", "켜면 허용한 PC가 이 휴대폰을 거쳐 현장 장비(PLC·HMI)에 연결할 수 있습니다. 휴대폰 화면은 공유되지 않습니다."),
         ("oryx-tn-stop-confirm", "터널을 끄면 연결된 PC가 모두 끊어집니다. 끌까요?"),
         ("oryx-tn-network", "현장 연결"),
         ("oryx-tn-wifi", "와이파이"),

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common.dart';
+import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 import '../widgets/oryx_adaptive.dart';
 import '../widgets/oryx_dnd_permission_row.dart';
@@ -18,6 +19,7 @@ const kOryxTunnelApp = bool.fromEnvironment('ORYX_TUNNEL_APP');
 const _channel = MethodChannel('mChannel');
 const _version = String.fromEnvironment('ORYX_TUNNEL_VERSION');
 const _sourceUrl = 'https://github.com/oryx-system/OryxRemote-Public';
+const _privacyUrl = 'https://oryxdatasafe.co.kr/oryx-tunnel/privacy';
 const _networkKeys = {
   'wifi': 'oryx-tn-wifi',
   'ethernet': 'oryx-tn-ethernet',
@@ -26,6 +28,10 @@ const _networkKeys = {
 
 String _networkName(String kind) =>
     translate(_networkKeys[kind] ?? 'oryx-tn-other');
+
+/// 이 앱에는 언어 설정 화면이 없으므로 휴대폰 언어를 따른다. 번역은 한국어와 영어만 있다.
+Future<void> setOryxTunnelLanguage() => bind.mainSetLocalOption(
+    key: 'lang', value: localeName.startsWith('ko') ? 'ko' : 'en');
 
 /// 터널 전용 앱의 화면은 이것 하나다: 켜기, ID·코드, 현장 연결 상태, 장비 연결 확인.
 class OryxTunnelAppPage extends StatefulWidget {
@@ -76,7 +82,29 @@ class _OryxTunnelAppPageState extends State<OryxTunnelAppPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(centerTitle: true, title: const Text('Oryx Tunnel')),
+      // 로고가 남색이라 어두운 테마에서도 맨 위는 흰 바탕으로 둔다.
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        centerTitle: true,
+        toolbarHeight: 68,
+        title: Image.asset('assets/oryx_datasafe_logo.png',
+            height: 48, semanticLabel: 'Oryx DataSafe'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(36),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Text(
+              'Oryx Remote Tunnel',
+              style: TextStyle(
+                  color: Color(0xFF17324F),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ),
       body: OryxContentWidth(
         child: ChangeNotifierProvider.value(
           value: gFFI.serverModel,
@@ -107,6 +135,11 @@ class _OryxTunnelAppPageState extends State<OryxTunnelAppPage> {
                 ),
                 const OryxTunnelNetworkCard(),
                 const OryxTunnelTestCard(),
+                TextButton(
+                  onPressed: () => launchUrlString(_privacyUrl,
+                      mode: LaunchMode.externalApplication),
+                  child: Text(translate('Privacy Statement')),
+                ),
                 TextButton(
                   onPressed: () => launchUrlString(_sourceUrl,
                       mode: LaunchMode.externalApplication),

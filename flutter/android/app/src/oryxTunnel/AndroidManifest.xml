@@ -18,8 +18,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
 
+    <!-- 이 휴대폰의 ID와 키가 백업으로 다른 휴대폰에 옮겨지지 않게 한다. -->
     <application
-        android:label="Oryx Tunnel"
+        android:label="Oryx Remote Tunnel"
+        android:allowBackup="false"
         tools:replace="android:label">
 
         <provider
