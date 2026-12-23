@@ -69,9 +69,9 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   final RxBool startmenu = true.obs;
   final RxBool desktopicon = true.obs;
   final RxBool printer = false.obs;
-  // Oryx: 현장 PC의 자동 업데이트와 방화벽 끄기(기본 켬, 설정에서 다시 켤 수 있다).
-  final RxBool oryxBlockWu = true.obs;
-  final RxBool oryxFwOff = true.obs;
+  // Oryx: 현장 PC의 자동 업데이트와 방화벽 끄기(필요한 PC에서만 고른다. 설치 뒤 설정에서도 바꿀 수 있다).
+  final RxBool oryxBlockWu = false.obs;
+  final RxBool oryxFwOff = false.obs;
   final RxBool showProgress = false.obs;
   final RxBool btnEnabled = true.obs;
   final RxBool cancelEnabled = true.obs;
