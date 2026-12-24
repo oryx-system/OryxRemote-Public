@@ -1,7 +1,7 @@
 //! Oryx: 현장 화면 맨 위 투명 창에 제어 쪽이 그린 선과 빨간 원(포인트 강조)을 그린다.
 //! 선은 [모두 지우기]나 접속이 끝날 때까지 남고, 빨간 원은 1초 동안 번지다 사라진다.
 
-use super::OryxDraw;
+use super::{oryx_text::Texts, OryxDraw};
 use std::time::{Duration, Instant};
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
@@ -21,6 +21,7 @@ pub(super) struct OryxLayer {
     strokes: Vec<(u32, Vec<(f32, f32)>)>,
     dots: Vec<(f32, f32, Instant)>,
     points: usize,
+    texts: Texts,
 }
 
 impl OryxLayer {
@@ -31,6 +32,7 @@ impl OryxLayer {
             strokes: Vec::new(),
             dots: Vec::new(),
             points: 0,
+            texts: Texts::default(),
         }
     }
 
@@ -63,6 +65,10 @@ impl OryxLayer {
                 let (x, y) = self.local(x, y);
                 self.dots.push((x, y, Instant::now()));
             }
+            OryxDraw::Text { id, x, y, size, argb, text } => {
+                let at = self.local(x, y);
+                self.texts.set(id, at, size, argb, &text);
+            }
             OryxDraw::Undo => {
                 if let Some((_, line)) = self.strokes.pop() {
                     self.points -= line.len();
@@ -75,6 +81,7 @@ impl OryxLayer {
     pub(super) fn clear(&mut self) {
         self.strokes.clear();
         self.dots.clear();
+        self.texts.clear();
         self.points = 0;
     }
 
@@ -100,6 +107,8 @@ impl OryxLayer {
             }
         }
 
+        self.texts.draw(pixmap);
+
         self.dots.retain(|d| d.2.elapsed() < DOT_DURATION);
         let mut ring = Stroke::default();
         ring.width = 4.0;
@@ -123,7 +132,7 @@ impl OryxLayer {
     }
 }
 
-fn paint(argb: u32, alpha: f32) -> Paint<'static> {
+pub(super) fn paint(argb: u32, alpha: f32) -> Paint<'static> {
     let (r, g, b, a) = super::argb_to_rgba(argb);
     let mut paint = Paint::default();
     // 이 창의 버퍼는 실제로 BGRA 순서라 빨강·파랑을 바꿔 넣는다(windows.rs와 같음).

@@ -68,6 +68,8 @@ pub mod oryx_audio;
 #[cfg(windows)]
 mod oryx_draw;
 #[cfg(windows)]
+mod oryx_ime;
+#[cfg(windows)]
 mod oryx_trail;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod oryx_lan;

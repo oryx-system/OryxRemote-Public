@@ -13,6 +13,8 @@ mod macos;
 mod win_linux;
 #[cfg(target_os = "windows")]
 mod oryx_layer;
+#[cfg(target_os = "windows")]
+mod oryx_text;
 
 #[cfg(target_os = "windows")]
 use windows::create_event_loop;
@@ -39,6 +41,8 @@ pub enum OryxDraw {
     Begin { x: f32, y: f32, argb: u32 },
     To { x: f32, y: f32 },
     Dot { x: f32, y: f32 },
+    /// 같은 id가 있으면 바꾼다. `text`가 비었으면 지운다. (x, y)는 글자 상자의 왼쪽 위.
+    Text { id: u32, x: f32, y: f32, size: f32, argb: u32, text: String },
     Undo,
     ClearAll,
 }

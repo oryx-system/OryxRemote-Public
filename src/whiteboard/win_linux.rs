@@ -2,9 +2,9 @@ use hbb_common::{bail, ResultType};
 use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Point, Rect, Transform};
 use ttf_parser::Face;
 // A helper struct to bridge `ttf-parser` and `tiny-skia`.
-struct PathBuilderWrapper<'a> {
-    path_builder: &'a mut PathBuilder,
-    transform: Transform,
+pub(super) struct PathBuilderWrapper<'a> {
+    pub(super) path_builder: &'a mut PathBuilder,
+    pub(super) transform: Transform,
 }
 
 impl ttf_parser::OutlineBuilder for PathBuilderWrapper<'_> {

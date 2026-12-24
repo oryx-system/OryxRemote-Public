@@ -26,6 +26,7 @@ import '../../utils/image.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/oryx_capture_fab.dart';
 import '../widgets/oryx_draw_bar.dart';
+import '../widgets/oryx_text_view.dart';
 import '../widgets/oryx_trail_view.dart';
 import '../widgets/oryx_tunnel_fab.dart';
 import '../widgets/kb_layout_type_chooser.dart';
@@ -798,6 +799,8 @@ class _RemotePageState extends State<RemotePage>
                   child: getBodyForDesktop(context))),
           Stack(
             children: [
+              // 도구막대와 버튼은 눌러야 하므로 그 아래에 깐다.
+              if (isWindows) OryxTextView(ffi: _ffi),
               _ffi.ffiModel.pi.isSet.isTrue &&
                       _ffi.ffiModel.waitForFirstImage.isTrue
                   ? emptyOverlay()

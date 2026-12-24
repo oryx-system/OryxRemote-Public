@@ -1537,6 +1537,7 @@ class FfiModel with ChangeNotifier {
         _reconnects = 1;
         _offlineReconnectStartTime = null;
         _oryxRetryStartTime = null;
+        parent.target?.inputModel.oryxDraw.forget();
         resetRestartReconnectState();
         waitForFirstImage.value = true;
         isRefreshing = false;

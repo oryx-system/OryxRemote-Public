@@ -203,11 +203,22 @@ impl LockModesHandler {
         let mut en = ENIGO.lock().unwrap();
         let event_caps_enabled = Self::is_modifier_enabled(key_event, ControlKey::CapsLock);
         let local_caps_enabled = en.get_key_state(enigo::Key::CapsLock);
-        let caps_lock_changed = event_caps_enabled != local_caps_enabled;
+        #[allow(unused_mut)]
+        let mut caps_lock_changed = event_caps_enabled != local_caps_enabled;
+        #[cfg(target_os = "windows")]
+        let keep_caps_lock = caps_lock_changed && crate::oryx_ime::is_korean_layout();
+        #[cfg(target_os = "windows")]
+        if keep_caps_lock && !crate::oryx_ime::has_caps_lock_state(key_event) {
+            caps_lock_changed = false;
+        }
         if caps_lock_changed {
             en.key_click(enigo::Key::CapsLock);
             #[cfg(target_os = "linux")]
             Self::sleep_to_ensure_locked(event_caps_enabled, enigo::Key::CapsLock, &mut en);
+        }
+        #[cfg(target_os = "windows")]
+        if keep_caps_lock {
+            caps_lock_changed = false;
         }
 
         let mut num_lock_changed = false;

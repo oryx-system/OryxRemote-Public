@@ -28,12 +28,18 @@ class OryxDrawBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: ValueListenableBuilder<int>(
                   valueListenable: draw.color,
-                  builder: (context, color, _) => Row(
+                  builder: (context, color, _) => ValueListenableBuilder<bool>(
+                    valueListenable: draw.textMode,
+                    builder: (context, texting, _) => Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.edit, size: 18),
+                      _mode(context, Icons.edit, 'oryx-draw-pen', !texting,
+                          () => draw.textMode.value = false),
+                      _mode(context, Icons.title, 'oryx-draw-text', texting,
+                          () => draw.textMode.value = true),
                       const SizedBox(width: 6),
-                      Text(translate('oryx-draw-tip'),
+                      Text(translate(
+                              texting ? 'oryx-draw-text-tip' : 'oryx-draw-tip'),
                           style: const TextStyle(fontSize: 12)),
                       const SizedBox(width: 8),
                       for (final c in OryxDrawModel.colors)
@@ -55,12 +61,35 @@ class OryxDrawBar extends StatelessWidget {
                       ),
                     ],
                   ),
+                  ),
                 ),
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _mode(BuildContext context, IconData icon, String tip, bool selected,
+      VoidCallback onTap) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: translate(tip),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 32,
+          height: 28,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+                color: selected ? primary : Colors.transparent, width: 2),
+          ),
+          child: Icon(icon, size: 18),
+        ),
+      ),
     );
   }
 
