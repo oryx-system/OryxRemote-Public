@@ -64,6 +64,7 @@ const String kWindowEventHide = "hide";
 const String kWindowEventShow = "show";
 const String kWindowConnect = "connect";
 const String kWindowOryxTunnel = "oryx-tunnel";
+const String kWindowOryxTabDrop = "oryx-tab-drop";
 const String kWindowBumpMouse = "bump_mouse";
 
 const String kWindowEventNewRemoteDesktop = "new_remote_desktop";

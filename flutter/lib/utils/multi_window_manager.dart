@@ -8,6 +8,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/input_model.dart';
+import 'package:flutter_hbb/models/oryx_tab_drop.dart';
 
 /// must keep the order
 // ignore: constant_identifier_names
@@ -93,6 +94,46 @@ class RustDeskMultiWindowManager {
         jsonEncode(params),
       );
     }
+  }
+
+  /// Oryx: 끌어 놓은 원격 탭을 다른 원격 창에 붙이거나(`target`), 새 창으로 떼어 낸다(`frame`).
+  Future<void> oryxDropTab(Map<String, dynamic> args) async {
+    final int from = args['window'];
+    final String peerId = args['id'];
+    final target = oryxRectFromJson(args['target']);
+    final params = {
+      'type': WindowType.RemoteDesktop.index,
+      'id': peerId,
+      'tab_window_id': from,
+      'session_id': args['session'],
+    };
+    if (target != null) {
+      for (final windowId in _remoteDesktopWindows) {
+        if (windowId == from || !_activeWindows.contains(windowId)) continue;
+        final frame = await WindowController.fromWindowId(windowId).getFrame();
+        if (frame != target) continue;
+        // 모니터를 창마다 따로 연 PC는 같은 이름의 탭이 이미 있을 수 있다. 겹치면 한쪽을 잃는다.
+        final String peers = await DesktopMultiWindow.invokeMethod(
+            windowId, kWindowEventGetRemoteList, null);
+        if (peers.split(',').contains(peerId)) return;
+        await DesktopMultiWindow.invokeMethod(
+            windowId, kWindowEventNewRemoteDesktop, jsonEncode(params));
+        return;
+      }
+    }
+    if (args['frame'] == null) return;
+    params['oryx_frame'] = args['frame'];
+    final msg = jsonEncode(params);
+    for (final windowId in _remoteDesktopWindows) {
+      if (_inactiveWindows.contains(windowId)) {
+        await DesktopMultiWindow.invokeMethod(
+            windowId, kWindowEventNewRemoteDesktop, msg);
+        registerActiveWindow(windowId);
+        return;
+      }
+    }
+    await newSessionWindow(
+        WindowType.RemoteDesktop, peerId, msg, _remoteDesktopWindows, false);
   }
 
   // This function must be called in the main window thread.

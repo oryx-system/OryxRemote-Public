@@ -523,8 +523,9 @@ impl<T: InvokeUiSession> Remote<T> {
                         view_only, stop, is_stopping_allowed, server_file_transfer_enabled, file_transfer_enabled
                     );
                     if stop {
+                        // Oryx: 다른 원격 PC의 목록을 알릴 뿐인데 이 PC의 붙여넣기를 멈추면 안 된다.
                         #[cfg(target_os = "windows")]
-                        {
+                        if !matches!(&clip, clipboard::ClipboardFile::FormatList { .. }) {
                             ContextSend::set_is_stopped();
                         }
                     } else {
@@ -2857,11 +2858,24 @@ impl<T: InvokeUiSession> Remote<T> {
                 if matches!(&clip, clipboard::ClipboardFile::FormatList { .. }) {
                     self.initial_clipboard_pending = false;
                 }
+                let clip = if file_transfer_enabled {
+                    match clipboard::oryx_relay::route(self.client_conn_id, clip) {
+                        Some(clip) => clip,
+                        None => return,
+                    }
+                } else {
+                    clip
+                };
+                let oryx_offer = matches!(&clip, clipboard::ClipboardFile::FormatList { .. })
+                    .then(|| clip.clone());
                 let _ = ContextSend::proc(|context| -> ResultType<()> {
                     context
                         .server_clip_file(self.client_conn_id, clip)
                         .map_err(|e| e.into())
                 });
+                if let Some(list) = oryx_offer {
+                    clipboard::oryx_relay::offer(self.client_conn_id, list);
+                }
             }
             #[cfg(feature = "unix-file-copy-paste")]
             if crate::is_support_file_copy_paste_num(self.handler.lc.read().unwrap().version) {

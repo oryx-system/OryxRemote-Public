@@ -645,6 +645,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             "", bind.isOutgoingOnly() ? "" : "install_tip", "Install",
             () async {
           await rustDeskWinManager.closeAllSubWindows();
+          if (await oryxInstallNewer()) return;
           bind.mainGotoInstall();
         });
       } else if (bind.mainIsInstalledLowerVersion()) {
@@ -991,6 +992,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         );
       } else if (call.method == kWindowOryxTunnel) {
         return oryxTunnelCall(jsonDecode(call.arguments));
+      } else if (call.method == kWindowOryxTabDrop) {
+        await rustDeskWinManager.oryxDropTab(jsonDecode(call.arguments));
       } else if (call.method == kWindowBumpMouse) {
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],
@@ -1441,6 +1444,14 @@ class _OryxConnectionStatusState extends State<OryxConnectionStatus> {
 
 
 // ---- Oryx Remote: 새 버전이 있으면 사이드바 아래에 업데이트 버튼을 띄운다 ----
+
+/// 설치하지 않고 실행한 예전 버전에서 '설치하기'를 누르면 그 예전 버전이 깔린다. 새 버전이 있으면 그것을 설치한다.
+Future<bool> oryxInstallNewer() async {
+  final v = await bind
+      .mainOryxCheckUpdate()
+      .timeout(const Duration(seconds: 5), onTimeout: () => '');
+  return v.isNotEmpty && (await bind.mainOryxInstallUpdate()).isEmpty;
+}
 
 class OryxUpdateButton extends StatefulWidget {
   const OryxUpdateButton({Key? key}) : super(key: key);

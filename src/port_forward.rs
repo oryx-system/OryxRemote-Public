@@ -81,7 +81,13 @@ pub async fn listen(
     remote_host: String,
     remote_port: i32,
 ) -> ResultType<()> {
-    // Oryx(지시서 4-2): 장비 터널은 기기마다 다른 입구 주소(127.0.0.N)를 쓴다. 포트 값에 함께 담겨 온다.
+    // Oryx(지시서 4-2): 장비 터널은 기기마다 다른 입구 주소(127.128.0.N)를 쓴다. 포트 값에 함께 담겨 온다.
+    #[cfg(windows)]
+    if port > 0xFFFF {
+        if let Some(program) = crate::oryx_tunnel::taken_by(crate::oryx::tunnel_bind_addr(port).parse()?) {
+            bail!("oryx-tunnel-taken {} {program}", crate::oryx::tunnel_bind_addr(port));
+        }
+    }
     let listener = tcp::new_listener(crate::oryx::tunnel_bind_addr(port), true).await?;
     let addr = listener.local_addr()?;
     let _listening = crate::oryx_tunnel::listening(addr);

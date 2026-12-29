@@ -57,7 +57,7 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
     super.dispose();
   }
 
-  Future<void> _call(String cmd, {String? equipmentId}) async {
+  Future<void> _call(String cmd, {String? equipmentId, String? addr}) async {
     if (_calling) return;
     _calling = true;
     try {
@@ -69,6 +69,7 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
             'peer': widget.id,
             'name': widget.ffi.ffiModel.pi.hostname,
             'equipmentId': equipmentId,
+            'addr': addr,
             if (cmd == 'open') ...{
               'connToken':
                   bind.sessionGetConnToken(sessionId: widget.ffi.sessionId),
@@ -139,7 +140,11 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
                 ? null
                 : constraints.maxHeight - bottom - size,
             width: panelWidth,
-            child: _buildPanel(context),
+            child: _buildPanel(
+                context,
+                bottom + size / 2 < constraints.maxHeight / 2
+                    ? constraints.maxHeight - bottom
+                    : bottom + size),
           ),
         Positioned(
           right: right,
@@ -191,7 +196,7 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
     });
   }
 
-  Widget _buildPanel(BuildContext context) {
+  Widget _buildPanel(BuildContext context, double room) {
     final choices = _status['choices'] as List?;
     return Material(
       elevation: 6,
@@ -235,8 +240,20 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
                       fontSize: 12,
                       color: _status['state'] == 'error' ? Colors.red : null)),
               const SizedBox(height: 6),
-              for (final d in _status['devices']) _buildDevice(d),
-              const SizedBox(height: 4),
+              // 기기가 많으면 목록만 스크롤한다. 220은 목록을 뺀 나머지의 높이다.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: max(80, room - 220)),
+                child: SingleChildScrollView(
+                  child: Column(children: [
+                    for (final d in _status['devices']) _buildDevice(d),
+                  ]),
+                ),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.add, size: 16),
+                label: Text(translate('oryx-add-device')),
+                onPressed: () => _call('add'),
+              ),
               Text(translate('oryx-tunnel-fab-tip'),
                   style: const TextStyle(fontSize: 12)),
               Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -258,8 +275,10 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
   }
 
   Widget _buildDevice(Map<String, dynamic> d) {
+    final ready = d['ready'] == true;
     return InkWell(
       onTap: () {
+        if (!ready) return;
         Clipboard.setData(ClipboardData(text: d['entry']));
         showToast(translate('Copied'));
       },
@@ -276,6 +295,9 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
                     style: const TextStyle(fontSize: 13)),
                 Text('${d['ip']}:${d['port']}',
                     style: const TextStyle(fontSize: 11)),
+                if (!ready)
+                  Text(translate('oryx-tunnel-not-open'),
+                      style: const TextStyle(fontSize: 11)),
               ],
             ),
           ),
@@ -284,15 +306,25 @@ class _OryxTunnelFabState extends State<OryxTunnelFab> {
               padding: EdgeInsets.only(right: 6),
               child: Icon(Icons.circle, size: 9, color: Colors.green),
             ),
-          Text('${d['entry']}',
-              style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: MyTheme.accent)),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Icon(Icons.copy, size: 14),
-          ),
+          if (ready && d['vnc'] == true)
+            IconButton(
+              tooltip: translate('oryx-vnc-open'),
+              icon: const Icon(Icons.monitor, size: 18),
+              splashRadius: 16,
+              onPressed: () =>
+                  _call('vnc', addr: '${d['entry']}:${d['port']}'),
+            ),
+          if (ready) ...[
+            Text('${d['entry']}',
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: MyTheme.accent)),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Icon(Icons.copy, size: 14),
+            ),
+          ],
         ]),
       ),
     );

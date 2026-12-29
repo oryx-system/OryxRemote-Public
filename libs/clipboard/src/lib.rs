@@ -22,6 +22,12 @@ use thiserror::Error;
     all(target_os = "macos", feature = "unix-file-copy-paste")
 ))]
 pub mod context_send;
+#[cfg(target_os = "windows")]
+mod oryx_ahead;
+#[cfg(target_os = "windows")]
+mod oryx_pack;
+#[cfg(target_os = "windows")]
+pub mod oryx_relay;
 pub mod platform;
 #[cfg(any(
     target_os = "windows",
@@ -231,6 +237,11 @@ pub fn remove_channel_by_conn_id(conn_id: i32) {
     if let Some(index) = lock.iter().position(|x| x.conn_id == conn_id) {
         lock.remove(index);
     }
+    drop(lock);
+    #[cfg(target_os = "windows")]
+    oryx_ahead::forget(conn_id);
+    #[cfg(target_os = "windows")]
+    oryx_relay::forget(conn_id);
 }
 
 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]

@@ -2,7 +2,7 @@
 //
 // 고객사 → 장비(그 장비 폐쇄망에 붙은 현장 PC) → 기기(PLC, HMI …)를 저장해 두고,
 // [장비 연결] 한 번으로 그 장비의 기기 전체 터널을 연다.
-// 기기마다 입구 주소 127.0.0.N 을 나눠 주므로 XG5000 등에서는 포트는 그대로 두고 IP만 바꿔 넣으면 된다.
+// 기기마다 입구 주소 127.128.0.N 을 나눠 주므로 XG5000 등에서는 포트는 그대로 두고 IP만 바꿔 넣으면 된다.
 // 입구 코드 = (N << 16) | 포트 (Rust `oryx::tunnel_bind_addr`).
 
 import 'dart:convert';
@@ -19,6 +19,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 import 'desktop_tab_page.dart';
+import 'oryx_vnc_page.dart';
 
 const kOryxOptionEquipments = 'oryx-equipments';
 
@@ -37,6 +38,9 @@ const kOryxDeviceTypes = <OryxDeviceType>[
   OryxDeviceType('ls-plc', 'oryx-dev-ls-plc', 'XG5000', 2002),
   OryxDeviceType('m2i-top', 'oryx-dev-m2i-top', 'TOP Design Studio', 3510),
   OryxDeviceType('m2i-top-pc', 'oryx-dev-m2i-top-pc', 'TOP Design Studio', 3510),
+  OryxDeviceType(
+      'hmi-studio', 'oryx-dev-hmi-studio', 'Oryx HMI Studio', 18085),
+  OryxDeviceType('vnc', 'oryx-dev-vnc', 'Oryx Remote', 5900),
   OryxDeviceType('web', 'oryx-dev-web', 'oryx-prog-browser', 80, web: true),
   OryxDeviceType('modbus', 'Modbus TCP', 'Modbus TCP', 502),
   OryxDeviceType('other', 'oryx-dev-other', 'oryx-prog-other', 0),
@@ -60,7 +64,7 @@ class OryxDevice {
       (j['slot'] ?? 2) as int);
   Map<String, dynamic> toJson() =>
       {'name': name, 'type': type, 'ip': ip, 'port': port, 'slot': slot};
-  String get entry => '127.0.0.$slot';
+  String get entry => '127.128.0.$slot';
   int get code => (slot << 16) | port;
 }
 
@@ -152,6 +156,18 @@ Future<void> oryxConnectEquipment(OryxEquipment e,
 }
 
 String _tunnelError(String text) {
+  final taken = RegExp(r'oryx-tunnel-taken (\S+) (.+)$').firstMatch(text);
+  if (text.contains('oryx-tunnel-updating')) {
+    return translate('oryx-tunnel-updating');
+  }
+  if (taken != null && taken.group(2)!.endsWith('.oryxold')) {
+    return translate('oryx-tunnel-old-oryx');
+  }
+  if (taken != null) {
+    return translate('oryx-tunnel-taken')
+        .replaceFirst('{}', taken.group(1)!)
+        .replaceFirst('{}', taken.group(2)!);
+  }
   final addr =
       RegExp(r'^Failed to access remote (\S+)\. ').firstMatch(text)?.group(1);
   if (addr != null && addr.startsWith('LAN:')) {
@@ -162,18 +178,24 @@ String _tunnelError(String text) {
       : translate('oryx-tunnel-unreachable').replaceFirst('{}', addr);
 }
 
+String oryxTunnelErrorText(OryxTunnel t) =>
+    t.error.isEmpty ? '' : _tunnelError(t.error);
+
 /// 터널을 따로 등록하지 않은 PC에서 원격 화면의 터널 버튼을 눌렀을 때 쓰는 기기 목록.
 List<OryxDevice> oryxDefaultDevices() => [
       OryxDevice('PLC', 'ls-plc', '192.168.1.210', 2002, 2),
       OryxDevice(translate('oryx-default-touch'), 'm2i-top', '192.168.1.212',
           3510, 3),
-      // 같은 터치라서 입구 주소도 같게 한다. 5912는 M2I 터치의 VNC 포트다.
-      OryxDevice(translate('oryx-default-touch-vnc'), 'other', '192.168.1.212',
-          5912, 3),
+      // 같은 터치라서 입구 주소도 같게 한다.
+      OryxDevice(translate('oryx-default-touch-vnc'), 'vnc', '192.168.1.212',
+          5900, 3),
     ];
 
 /// 밖에서 추가했거나 보여 달라고 한 장비. 장비 터널 화면이 받아서 목록에 넣고 고른다.
 final oryxShownEquipment = ValueNotifier<OryxEquipment?>(null);
+
+/// [oryxShownEquipment]를 보여 준 뒤 기기 추가 창까지 띄운다.
+bool _addDeviceWhenShown = false;
 
 /// 원격 창의 터널 버튼(`OryxTunnelFab`)이 메인 창에 부탁하는 일. 터널의 지금 상태를 JSON으로 돌려준다.
 Future<String> oryxTunnelCall(Map<String, dynamic> args) async {
@@ -183,11 +205,20 @@ Future<String> oryxTunnelCall(Map<String, dynamic> args) async {
   final open = oryxTunnels.ofPeer(peerId);
   if (cmd == 'close' && open != null) {
     await oryxTunnels.close(open.equipmentId);
-  } else if (cmd == 'edit' && open != null) {
+  } else if ((cmd == 'edit' || cmd == 'add') && open != null) {
+    _addDeviceWhenShown = cmd == 'add';
     oryxShownEquipment.value =
         list.firstWhereOrNull((e) => e.id == open.equipmentId);
     await windowOnTop(null);
     oryxOpenEquipmentTab();
+  } else if (cmd == 'vnc' && open != null) {
+    final e = list.firstWhereOrNull((e) => e.id == open.equipmentId);
+    final d = e?.devices.firstWhereOrNull(
+        (d) => '${d.entry}:${d.port}' == args['addr'] && oryxIsVnc(d));
+    if (e != null && d != null) {
+      await windowOnTop(null);
+      oryxOpenVnc(e, d);
+    }
   } else if (cmd == 'open' && open == null) {
     final mine =
         list.where((e) => e.peerId.replaceAll(' ', '') == peerId).toList();
@@ -222,12 +253,14 @@ Future<String> oryxTunnelCall(Map<String, dynamic> args) async {
     'state': t.state.name,
     'error': _tunnelError(t.error),
     'devices': e.devices
-        .where((d) => t.addrs.contains('${d.entry}:${d.port}'))
+        .where((d) => d.port > 0 && d.ip.isNotEmpty)
         .map((d) => {
+              'ready': t.leadsTo(d.code, d.ip),
               'name': d.name,
               'ip': d.ip,
               'port': d.port,
               'entry': d.entry,
+              'vnc': oryxIsVnc(d),
               'busy': t.isBusy('${d.entry}:${d.port}'),
             })
         .toList(),
@@ -331,6 +364,10 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
       _selectedId = e.id;
       _search = '';
     });
+    if (_addDeviceWhenShown) {
+      _addDeviceWhenShown = false;
+      _editDevice(context, e, null);
+    }
   }
 
   void _onPendingPeer() {
@@ -706,6 +743,16 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w500)),
                             if (tunnel != null) _deviceEntry(tunnel, d),
+                            if (oryxIsVnc(d))
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero),
+                                icon: const Icon(Icons.monitor, size: 18),
+                                label: Text(translate('oryx-vnc-open')),
+                                onPressed: e.peerId.isEmpty
+                                    ? null
+                                    : () => oryxOpenVnc(e, d),
+                              ),
                           ],
                         )),
                     Expanded(
@@ -904,15 +951,17 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
               type = t.key;
               port.text = t.port > 0 ? '${t.port}' : '';
             }),
-            // 칸이 좁아져도 글자가 겹치지 않게 한 줄로 자른다.
+            // 칸이 좁아져도 글자가 겹치지 않게 이름은 줄이고 설명은 한 줄로 자른다.
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(translate(t.label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(translate(t.label),
+                      maxLines: 1,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
                 Text(
                     '${translate(t.program)}${t.port > 0 ? ' · ${t.port}' : ''}',
                     maxLines: 1,
@@ -961,7 +1010,7 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
                     controller: ip,
                     decoration: InputDecoration(
                         labelText: translate('oryx-device-ip'),
-                        hintText: '192.168.0.210',
+                        hintText: '192.168.1.210',
                         border: const OutlineInputBorder()),
                   ),
                 ),
@@ -1007,8 +1056,10 @@ class _OryxEquipmentPageState extends State<OryxEquipmentPage>
       final p = int.tryParse(port.text) ?? 0;
       if (name.text.trim().isEmpty || ip.text.trim().isEmpty) return;
       if (d == null) {
-        e.devices.add(OryxDevice(
-            name.text.trim(), type, ip.text.trim(), p, e.nextSlot()));
+        final n = OryxDevice(
+            name.text.trim(), type, ip.text.trim(), p, e.nextSlot());
+        e.devices.add(n);
+        if (p > 0) oryxTunnels.addRule(e.id, [n.code, n.ip, n.port]);
       } else {
         d.name = name.text.trim();
         d.type = type;

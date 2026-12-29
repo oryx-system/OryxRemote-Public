@@ -149,6 +149,9 @@ fn elevated_install_failure_reason(exit_code: u32) -> &'static str {
     match exit_code {
         BATCH_CODE_PAGE_FAILURE_EXIT_CODE => "failed to set the installer code page",
         BATCH_SHORTCUT_COPY_FAILURE_EXIT_CODE => "failed to copy a prepared shortcut",
+        crate::oryx::INSTALL_STAGE_FAILURE_EXIT_CODE => {
+            "새 파일을 복사하지 못했습니다. 백신 같은 보안 프로그램이 막고 있을 수 있습니다. 기존 버전은 그대로 있으니 잠시 뒤 다시 설치해 주세요"
+        }
         _ => "installer command failed",
     }
 }

@@ -1775,12 +1775,15 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
     // New code should be written in a common function.
     let cmds = format!(
         "
+{oryx_stage}
 {uninstall_str}
 {oryx_wait}
 chcp 65001
+{oryx_place}
 md \"{path}\"
 {oryx_unlock}
 {copy_exe}
+{oryx_unstage}
 {oryx_verify}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
@@ -1810,6 +1813,9 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     ",
         oryx_wu = crate::oryx_wu::install_cmds(options),
         oryx_fw = crate::oryx_fw::install_cmds(options),
+        oryx_stage = crate::oryx::install_stage_cmds(&path),
+        oryx_place = crate::oryx::install_place_cmds(&path),
+        oryx_unstage = crate::oryx::install_unstage_cmds(&path),
         oryx_wait = crate::oryx::install_wait_cmds(),
         oryx_unlock = crate::oryx::install_unlock_cmds(&path),
         oryx_verify = crate::oryx::install_verify_cmds(&path),
@@ -1819,7 +1825,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         build_date = crate::BUILD_DATE,
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
-        copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
+        copy_exe = crate::oryx::install_skip_placed_copy(&copy_exe_cmd(&src_exe, &exe, &path)?),
         import_config = get_import_config(&exe),
     );
     run_cmds(

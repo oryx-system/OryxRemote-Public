@@ -665,6 +665,7 @@ fn run(vs: VideoService) -> ResultType<()> {
             VRamEncoder::set_not_use(sp.name(), not_use);
         }
     }
+    scrap::oryx_sharp::set_recording(client_record || record_incoming);
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(
         &c,
         sp.name(),
@@ -757,6 +758,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         capture_height,
     );
     let (mut second_instant, mut send_counter) = (Instant::now(), 0);
+    let sharp = codec_format == CodecFormat::AV1 && use_i444;
+    let mut sharp_pace = scrap::oryx_sharp::Pace::default();
 
     while sp.ok() {
         #[cfg(windows)]
@@ -882,6 +885,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                     if let Some(rec) = oryx_recorder.as_mut() {
                         rec.on_frame(&frame);
                     }
+                    let encode_begin = Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
                     static_refresh.on_frame(&frame);
                     let result = handle_one_frame(
@@ -897,6 +901,9 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    if sharp {
+                        sharp_pace.on_frame(encode_begin.elapsed(), spf);
+                    }
                     static_refresh.on_frame_encoded(&result);
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
@@ -946,7 +953,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
                 }
-                if !encoder.latency_free() && yuv.len() > 0 {
+                // Oryx: a still AV1 picture needs a few more passes to become fully sharp.
+                if (!encoder.latency_free() || sharp) && yuv.len() > 0 {
                     // yun.len() > 0 means the frame is not texture.
                     if repeat_encode_counter < repeat_encode_max {
                         repeat_encode_counter += 1;

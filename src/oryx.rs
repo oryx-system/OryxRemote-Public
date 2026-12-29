@@ -216,12 +216,13 @@ pub const CAPTURE_SAVED_PREFIX: &str = "oryx-saved:";
 
 /// 장비 터널(지시서 4-2) 입구 코드 → 입구 주소.
 /// 코드 = (입구 주소 마지막 자리 << 16) | 포트. 65535 이하면 기존처럼 127.0.0.1:포트다.
-/// 기기마다 127.0.0.2, 127.0.0.3 …을 쓰면 XG5000 등에서 포트를 바꾸지 않고 IP만 넣으면 된다.
+/// 기기마다 127.128.0.2, 127.128.0.3 …을 쓰면 XG5000 등에서 포트를 바꾸지 않고 IP만 넣으면 된다.
+/// 127.0.0.2는 PLC 시뮬레이터가 쓰므로 피한다.
 pub fn tunnel_bind_addr(code: i32) -> String {
     if code > 0xFFFF {
         let octet = (code >> 16) & 0xFF;
         let port = code & 0xFFFF;
-        format!("127.0.0.{octet}:{port}")
+        format!("127.128.0.{octet}:{port}")
     } else {
         format!("127.0.0.1:{code}")
     }
@@ -418,6 +419,89 @@ echo [after wait] retries=%oryx_n% >> \"%ORYX_LOG%\"
 tasklist /FI \"IMAGENAME eq {exe}\" /FI \"PID ne {pid}\" /NH >> \"%ORYX_LOG%\" 2>&1
 "
     )
+}
+
+/// 새 파일을 미리 복사해 확인하지 못해 설치를 멈췄다. 옛 버전은 건드리지 않은 상태다.
+#[cfg(windows)]
+pub const INSTALL_STAGE_FAILURE_EXIT_CODE: u32 = 0x4F52_0001;
+
+/// 설치 배치: 옛 버전을 지우기 전에 새 파일을 설치 폴더 옆(`<폴더>.oryxnew`)에 복사해 확인한다.
+/// 보안 프로그램 등이 새 파일을 막으면 1분까지 다시 해 보고, 그래도 안 되면 옛 버전을 둔 채 멈춘다.
+/// 예전에는 지운 뒤에 복사해서, 복사가 막힌 현장 PC에 아무 버전도 남지 않았다(2026-12-24).
+#[cfg(windows)]
+pub fn install_stage_cmds(path: &str) -> String {
+    let src = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_string_lossy().to_string()))
+        .unwrap_or_default();
+    stage_cmds(&src, path, 6)
+}
+
+#[cfg(windows)]
+fn stage_cmds(src: &str, path: &str, tries: u32) -> String {
+    let same = |f: String| {
+        format!("fc /b \"{src}\\{f}\" \"{path}.oryxnew\\{f}\" >nul 2>&1 || set oryx_bad=1\n")
+    };
+    let check = same(format!("{APP_NAME}.exe")) + &same("librustdesk.dll".to_owned());
+    format!(
+        "
+set \"ORYX_LOG=%ProgramData%\\OryxRemote\\install.log\"
+md \"%ProgramData%\\OryxRemote\" 2>nul
+echo ===== %date% %time% [stage] from \"{src}\" to \"{path}.oryxnew\" >> \"%ORYX_LOG%\"
+set /a oryx_n=0
+:oryx_stage
+set /a oryx_n+=1
+if exist \"{path}.oryxnew\" rd /s /q \"{path}.oryxnew\" >> \"%ORYX_LOG%\" 2>&1
+XCOPY \"{src}\" \"{path}.oryxnew\" /Y /E /H /C /I /K /R /Q >> \"%ORYX_LOG%\" 2>&1
+ping -n 3 127.0.0.1 >nul
+set oryx_bad=0
+{check}echo [stage] try %oryx_n% bad=%oryx_bad% >> \"%ORYX_LOG%\"
+if \"%oryx_bad%\"==\"0\" goto oryx_staged
+if %oryx_n% GEQ {tries} goto oryx_stage_failed
+ping -n 9 127.0.0.1 >nul
+goto oryx_stage
+:oryx_stage_failed
+dir \"{path}.oryxnew\" >> \"%ORYX_LOG%\" 2>&1
+rd /s /q \"{path}.oryxnew\" >nul 2>&1
+exit /b {INSTALL_STAGE_FAILURE_EXIT_CODE}
+:oryx_staged
+"
+    )
+}
+
+/// 설치 배치: 확인해 둔 새 폴더를 설치 폴더 자리로 옮긴다. 옮겼으면 `oryx_placed=1`이고 복사는 건너뛴다.
+/// 옛 폴더가 바로 지워지지 않으면 10초까지 기다린다. 끝내 남으면 예전처럼 그 위에 복사한다.
+#[cfg(windows)]
+pub fn install_place_cmds(path: &str) -> String {
+    format!(
+        "
+set oryx_placed=0
+set /a oryx_n=0
+:oryx_place
+if not exist \"{path}\" move /y \"{path}.oryxnew\" \"{path}\" >> \"%ORYX_LOG%\" 2>&1 && set oryx_placed=1
+if \"%oryx_placed%\"==\"1\" goto oryx_place_end
+set /a oryx_n+=1
+if %oryx_n% GEQ 5 goto oryx_place_end
+ping -n 3 127.0.0.1 >nul
+rd /s /q \"{path}\" >> \"%ORYX_LOG%\" 2>&1
+goto oryx_place
+:oryx_place_end
+echo [place] placed=%oryx_placed% retries=%oryx_n% >> \"%ORYX_LOG%\"
+if \"%oryx_placed%\"==\"0\" XCOPY \"{path}.oryxnew\" \"{path}\" /Y /E /H /C /I /K /R /Q >> \"%ORYX_LOG%\" 2>&1
+"
+    )
+}
+
+/// 설치 배치: 새 폴더를 이미 옮겼으면 원본에서 다시 복사하지 않는다. 그때 막히면 확인해 둔 파일이 상한다.
+#[cfg(windows)]
+pub fn install_skip_placed_copy(copy_exe: &str) -> String {
+    copy_exe.replacen("XCOPY ", "if not \"%oryx_placed%\"==\"1\" XCOPY ", 1)
+}
+
+/// 설치 배치: 남은 확인용 폴더를 지운다.
+#[cfg(windows)]
+pub fn install_unstage_cmds(path: &str) -> String {
+    format!("if exist \"{path}.oryxnew\" rd /s /q \"{path}.oryxnew\" >nul 2>&1\n")
 }
 
 /// 설치 배치: 끝내지지 않는 옛 프로세스(종료 중 멈춘 상태)가 잡고 있는 파일은 이름을 바꿔 비켜 놓는다.
@@ -834,6 +918,46 @@ pub fn apply() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 설치 배치 조각을 실제 cmd로 돌린다. 옛 버전 → (확인 → 지움 → 옮김).
+    #[cfg(windows)]
+    #[test]
+    fn a_blocked_copy_leaves_the_old_version_installed() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("oryx-stage-{}", std::process::id()));
+        let (src, dst) = (root.join("새 버전"), root.join("설치 폴더"));
+        let run = |tries: u32| {
+            let _ = fs::remove_dir_all(&dst);
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(dst.join("old.txt"), "old").unwrap();
+            let (s, d) = (src.to_str().unwrap(), dst.to_str().unwrap());
+            let bat = root.join("t.bat");
+            let script = format!(
+                "@echo off\nset \"ProgramData={}\"\ncall :run\nexit %ERRORLEVEL%\n:run\nchcp 65001 >nul\n{}\nrd /s /q \"{d}\"\n{}\n{}\n{}\nexit /b 0\n",
+                root.display(),
+                stage_cmds(s, d, tries),
+                install_place_cmds(d),
+                install_skip_placed_copy(&format!("XCOPY \"{s}\\none\" \"{d}\" /Y /I || exit /b 9")),
+                install_unstage_cmds(d)
+            );
+            fs::write(&bat, script.replace('\n', "\r\n")).unwrap();
+            let out = std::process::Command::new("cmd").arg("/c").arg(&bat).output();
+            out.unwrap().status.code().unwrap() as u32
+        };
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join(format!("{APP_NAME}.exe")), "new").unwrap();
+
+        // librustdesk.dll이 막혀 복사되지 않은 상태
+        assert_eq!(run(1), INSTALL_STAGE_FAILURE_EXIT_CODE);
+        assert!(dst.join("old.txt").exists());
+
+        fs::write(src.join("librustdesk.dll"), "new").unwrap();
+        assert_eq!(run(1), 0);
+        assert!(!dst.join("old.txt").exists());
+        assert!(dst.join("librustdesk.dll").exists());
+        assert!(!root.join("설치 폴더.oryxnew").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn idle_remote_sessions_are_never_auto_disconnected() {

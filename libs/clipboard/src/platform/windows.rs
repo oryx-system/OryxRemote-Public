@@ -694,6 +694,7 @@ pub fn server_clip_file(
             format_data,
         } => {
             log::debug!("server_format_data_response called");
+            crate::oryx_ahead::list(conn_id, &format_data);
             ret = server_format_data_response(context, conn_id, msg_flags, format_data);
             log::debug!(
                 "server_format_data_response called, conn_id {}, msg_flags: {}, return {}",
@@ -713,6 +714,9 @@ pub fn server_clip_file(
             clip_data_id,
         } => {
             log::debug!("server_file_contents_request called");
+            let Some(dw_flags) = crate::oryx_pack::begin(conn_id, stream_id, dw_flags) else {
+                return ret;
+            };
             ret = server_file_contents_request(
                 context,
                 conn_id,
@@ -743,6 +747,11 @@ pub fn server_clip_file(
             requested_data,
         } => {
             log::debug!("server_file_contents_response called");
+            let Some((stream_id, (msg_flags, requested_data))) =
+                crate::oryx_ahead::response(conn_id, stream_id, msg_flags, requested_data)
+            else {
+                return ret;
+            };
             ret = server_file_contents_response(
                 context,
                 conn_id,
@@ -1124,6 +1133,7 @@ extern "C" fn client_format_list(
     let data = ClipboardFile::FormatList { format_list };
     // no need to handle result here
     if conn_id == 0 {
+        crate::oryx_relay::withdraw();
         // msg_channel is used for debug, VEC_MSG_CHANNEL cannot be inspected by the debugger.
         let msg_channel = VEC_MSG_CHANNEL.read().unwrap();
         msg_channel
@@ -1233,7 +1243,7 @@ extern "C" fn client_format_data_response(
 }
 
 extern "C" fn client_file_contents_request(
-    _context: *mut CliprdrClientContext,
+    context: *mut CliprdrClientContext,
     file_contents_request: *const CLIPRDR_FILE_CONTENTS_REQUEST,
 ) -> UINT {
     // TODO: support huge file?
@@ -1277,8 +1287,17 @@ extern "C" fn client_file_contents_request(
         clip_data_id,
     };
     log::debug!("client_file_contents_request called, data: {:?}", &data);
-    match send_data(conn_id, data) {
-        Ok(_) => 0,
+    match crate::oryx_ahead::request(conn_id, data) {
+        Ok(Some((msg_flags, requested_data))) => unsafe {
+            server_file_contents_response(
+                &mut *context,
+                conn_id,
+                msg_flags,
+                stream_id,
+                requested_data,
+            )
+        },
+        Ok(None) => 0,
         Err(e) => {
             log::error!("failed to send file contents request: {:?}", e);
             ERR_CODE_SEND_MSG
@@ -1308,6 +1327,7 @@ extern "C" fn client_file_contents_response(
             .to_vec();
         }
     }
+    let (msg_flags, requested_data) = crate::oryx_pack::pack(msg_flags, requested_data);
     let data = ClipboardFile::FileContentsResponse {
         msg_flags,
         stream_id,

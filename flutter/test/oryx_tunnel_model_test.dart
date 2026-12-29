@@ -18,6 +18,23 @@ void main() {
     expect(e.busy(at(5)), false);
   });
 
+  test('a device can be added to an open tunnel unless its entry is taken', () {
+    final rules = [
+      [(2 << 16) | 2002, '192.168.1.210', 2002]
+    ];
+    final lan = {'192.168.1.210': '127.128.0.2:47110'};
+    final plc2 = [(5 << 16) | 2002, '192.168.1.211', 2002];
+    expect(oryxRulesToAdd(rules, lan, plc2, lanOn: false), [
+      plc2,
+      [(5 << 16) | 47110, 'LAN:192.168.1.211', 1],
+    ]);
+    expect(oryxRulesToAdd(rules, lan, plc2, lanOn: true), [plc2]);
+    expect(
+        oryxRulesToAdd(rules, lan, [(2 << 16) | 2002, '192.168.1.9', 2002],
+            lanOn: false),
+        []);
+  });
+
   test('the virtual LAN uses one rule per device address', () {
     expect(
         oryxLanRules([

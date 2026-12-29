@@ -16,8 +16,11 @@ use std::{
     time::{Duration, Instant},
 };
 use winapi::{
-    shared::windef::{HBITMAP, HDC, HGDIOBJ, HWND, POINT, SIZE},
-    um::{libloaderapi::GetModuleHandleW, wingdi::*, winuser::*},
+    shared::{
+        minwindef::{BOOL, FALSE, TRUE},
+        windef::{HBITMAP, HDC, HGDIOBJ, HWND, POINT, SIZE},
+    },
+    um::{libloaderapi::*, wingdi::*, winuser::*},
 };
 
 const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
@@ -26,6 +29,9 @@ const IDLE: Duration = Duration::from_millis(200);
 /// 제어 쪽은 1초마다 위치를 다시 보낸다. 이보다 오래 소식이 없으면 끊긴 것으로 보고 모두 지운다.
 const STALE: Duration = Duration::from_secs(3);
 const MAX_POINTS: usize = 600;
+/// 현장에서 마우스를 이만큼(픽셀) 움직이면 쓰는 중으로 보고, 멈춘 뒤 이 시간까지 포인터를 보여 준다.
+const POINTER_MOVE: i32 = 8;
+const POINTER_REST: Duration = Duration::from_secs(1);
 
 static TRAILS: Mutex<Vec<(i32, Sender<Op>)>> = Mutex::new(Vec::new());
 
@@ -319,6 +325,7 @@ fn run(rx: Receiver<Op>) {
         );
         return;
     };
+    let mut pointer = unsafe { Pointer::new() };
     let mut trail = Trail::new(Instant::now());
     let mut drawn = Instant::now();
     let mut dirty = false;
@@ -344,9 +351,93 @@ fn run(rx: Receiver<Op>) {
         unsafe {
             window.pump();
             window.draw(&trail, now);
+            if let Some(pointer) = &mut pointer {
+                pointer.update(trail.dot.is_some(), now);
+            }
         }
         drawn = now;
         dirty = false;
+    }
+}
+
+/// 제어 쪽이 가리키는 동안 현장의 마우스 포인터를 숨길지 정한다.
+/// 가리키기가 끝나면 제어 쪽이 포인터를 그 자리로 옮기므로 꼬리가 남아 있어도 바로 보인다.
+#[derive(Default)]
+struct Rest {
+    anchor: Option<(i32, i32)>,
+    moved: Option<Instant>,
+}
+
+impl Rest {
+    fn hides(&mut self, trail: bool, pos: (i32, i32), now: Instant) -> bool {
+        if !trail {
+            *self = Self::default();
+            return false;
+        }
+        let (x, y) = *self.anchor.get_or_insert(pos);
+        if (pos.0 - x).abs().max((pos.1 - y).abs()) > POINTER_MOVE {
+            self.anchor = Some(pos);
+            self.moved = Some(now);
+        }
+        self.moved.map_or(true, |t| now.duration_since(t) >= POINTER_REST)
+    }
+}
+
+/// 돋보기 API로 포인터를 숨긴다. 커서 그림을 바꾸는 방식과 달리 이 프로세스가 죽으면 저절로 되돌아온다.
+struct Pointer {
+    show: unsafe extern "system" fn(BOOL) -> BOOL,
+    uninit: unsafe extern "system" fn() -> BOOL,
+    hidden: bool,
+    rest: Rest,
+}
+
+impl Pointer {
+    unsafe fn new() -> Option<Self> {
+        let name: Vec<u16> = "Magnification.dll\0".encode_utf16().collect();
+        let lib = LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if lib.is_null() {
+            return None;
+        }
+        let init = GetProcAddress(lib, b"MagInitialize\0".as_ptr() as _);
+        let uninit = GetProcAddress(lib, b"MagUninitialize\0".as_ptr() as _);
+        let show = GetProcAddress(lib, b"MagShowSystemCursor\0".as_ptr() as _);
+        if init.is_null() || uninit.is_null() || show.is_null() {
+            return None;
+        }
+        let init: unsafe extern "system" fn() -> BOOL = std::mem::transmute(init);
+        if init() == FALSE {
+            log::warn!(
+                "Oryx 트레일: 포인터를 숨길 수 없다: {}",
+                std::io::Error::last_os_error()
+            );
+            return None;
+        }
+        Some(Self {
+            show: std::mem::transmute(show),
+            uninit: std::mem::transmute(uninit),
+            hidden: false,
+            rest: Rest::default(),
+        })
+    }
+
+    unsafe fn update(&mut self, trail: bool, now: Instant) {
+        let mut pos = POINT { x: 0, y: 0 };
+        let known = GetCursorPos(&mut pos) != FALSE;
+        let hide = self.rest.hides(trail && known, (pos.x, pos.y), now);
+        if hide != self.hidden && (self.show)(!hide as BOOL) != FALSE {
+            self.hidden = hide;
+        }
+    }
+}
+
+impl Drop for Pointer {
+    fn drop(&mut self) {
+        unsafe {
+            if self.hidden {
+                (self.show)(TRUE);
+            }
+            (self.uninit)();
+        }
     }
 }
 
@@ -605,5 +696,21 @@ mod tests {
         let later = t0 + STALE + Duration::from_millis(1);
         trail.expire(later);
         assert!(bounds(&trail, &trail.segments(later), (0, 0, 300, 40)).is_none());
+    }
+
+    #[test]
+    fn the_site_pointer_hides_unless_someone_there_moves_it() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut rest = Rest::default();
+        assert!(!rest.hides(false, (10, 10), t0));
+        assert!(rest.hides(true, (10, 10), at(100)));
+        assert!(rest.hides(true, (13, 10), at(200)));
+        assert!(!rest.hides(true, (60, 10), at(300)));
+        assert!(!rest.hides(true, (60, 10), at(1200)));
+        assert!(rest.hides(true, (60, 10), at(1300)));
+        assert!(!rest.hides(true, (90, 10), at(1400)));
+        assert!(!rest.hides(false, (90, 10), at(1500)));
+        assert!(rest.hides(true, (90, 10), at(1600)));
     }
 }

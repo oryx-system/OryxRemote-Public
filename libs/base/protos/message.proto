@@ -671,6 +671,8 @@ message SupportedDecoding {
   int32 ability_av1 = 6;
   CodecAbility i444 = 7;
   Chroma prefer_chroma = 8;
+  // Oryx: this viewer is fast enough for AV1 4:4:4 when the codec is on auto.
+  bool oryx_sharp = 100;
 }
 
 message OptionMessage {

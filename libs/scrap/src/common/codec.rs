@@ -289,6 +289,9 @@ impl Encoder {
                 auto_codec = CodecFormat::VP8
             }
         }
+        if crate::oryx_sharp::wanted(&decodings) {
+            auto_codec = CodecFormat::AV1;
+        }
 
         *format = match preference {
             PreferCodec::VP8 => CodecFormat::VP8,
@@ -402,6 +405,9 @@ impl Encoder {
 
     pub fn use_i444(config: &EncoderCfg) -> bool {
         let decodings = PEER_DECODINGS.lock().unwrap().clone();
+        if matches!(config, EncoderCfg::AOM(_)) && crate::oryx_sharp::wanted(&decodings) {
+            return true;
+        }
         let prefer_i444 = decodings
             .iter()
             .all(|d| d.1.prefer_chroma == Chroma::I444.into());
@@ -442,6 +448,7 @@ impl Decoder {
             .into(),
             prefer: prefer.into(),
             prefer_chroma: prefer_chroma.into(),
+            oryx_sharp: crate::oryx_sharp::capable(),
             ..Default::default()
         };
         #[cfg(feature = "hwcodec")]

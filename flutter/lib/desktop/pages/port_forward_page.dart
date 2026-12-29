@@ -292,7 +292,7 @@ class _PortForwardPageState extends State<PortForwardPage>
                   : const Color(0xFFF4F5F6)
               : Theme.of(context).colorScheme.background),
       child: Row(children: [
-        // Oryx(지시서 4-2): 장비 터널 규칙은 '기기 이름 + 접속 주소(127.0.0.N)'와 복사 버튼으로 보여 준다.
+        // Oryx(지시서 4-2): 장비 터널 규칙은 '기기 이름 + 접속 주소(127.128.0.N)'와 복사 버튼으로 보여 준다.
         if (pf.localPort > 0xFFFF)
           Expanded(
             child: Row(children: [
@@ -306,7 +306,7 @@ class _PortForwardPageState extends State<PortForwardPage>
                                 ?.name ??
                             '',
                         style: const TextStyle(fontSize: 12)),
-                    Text('127.0.0.${pf.localPort >> 16}',
+                    Text('127.128.0.${pf.localPort >> 16}',
                         style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -319,7 +319,7 @@ class _PortForwardPageState extends State<PortForwardPage>
                 icon: const Icon(Icons.copy, size: 18),
                 onPressed: () {
                   Clipboard.setData(
-                      ClipboardData(text: '127.0.0.${pf.localPort >> 16}'));
+                      ClipboardData(text: '127.128.0.${pf.localPort >> 16}'));
                   showToast(translate('Copied'));
                 },
               ),

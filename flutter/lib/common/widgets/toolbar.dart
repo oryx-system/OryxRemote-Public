@@ -610,7 +610,7 @@ void _oryxPortScanDialog(FFI ffi) {
               autofocus: true,
               decoration: InputDecoration(
                 labelText: translate('oryx-device-ip'),
-                hintText: '192.168.0.210',
+                hintText: '192.168.1.210',
                 errorText: error,
                 prefixIcon: const Icon(Icons.lan_outlined),
                 border: const OutlineInputBorder(),

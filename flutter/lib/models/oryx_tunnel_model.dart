@@ -6,7 +6,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
-/// 입구 하나(127.0.0.N:포트)의 상태. Rust `oryx_tunnel::status`가 세어 준다.
+/// 입구 하나(127.128.0.N:포트)의 상태. Rust `oryx_tunnel::status`가 세어 준다.
 class OryxTunnelEntry {
   static const _quietAfter = Duration(seconds: 2);
 
@@ -40,6 +40,14 @@ class OryxTunnel {
   final Map<String, OryxTunnelEntry> entries = {};
   String error = '';
 
+  /// 열 때 쓴 규칙. 그 뒤에 고친 주소는 다시 열어야 반영된다.
+  List<List<dynamic>> rules = const [];
+
+  bool leadsTo(int code, String ip) =>
+      rules.any((r) => r[0] == code && r[1] == ip);
+
+  bool get inUse => entries.values.any((e) => e.conns > 0);
+
   OryxTunnel(this.equipmentId, this.peerId, this.addrs, this.ffi,
       [this.lan = const {}]);
 
@@ -53,6 +61,9 @@ class OryxTunnel {
   }
 }
 
+/// 규칙의 입구 주소.
+String oryxEntry(List<dynamic> r) => '127.128.0.${r[0] >> 16}:${r[0] & 0xFFFF}';
+
 /// 가상 랜카드(Rust `oryx_vlan`)가 쓸 규칙: 기기 IP마다 하나. 포트에 상관없이 그 기기 전체로 통한다.
 const _kLanPort = 47110;
 List<List<dynamic>> oryxLanRules(List<List<dynamic>> rules) {
@@ -63,6 +74,20 @@ List<List<dynamic>> oryxLanRules(List<List<dynamic>> rules) {
   return slots.entries
       .map((e) => [(e.value << 16) | _kLanPort, 'LAN:${e.key}', 1])
       .toList();
+}
+
+/// 열린 터널에 [rule]을 더할 때 새로 열 규칙들. 가상 랜카드를 쓰는 중이면 그 몫은 다시 열 때 더한다.
+/// 지운 기기의 입구가 아직 열려 있어 겹치면 비어 있고, 다시 열어야 반영된다.
+List<List<dynamic>> oryxRulesToAdd(
+    List<List<dynamic>> rules, Map<String, String> lan, List<dynamic> rule,
+    {required bool lanOn}) {
+  if (rules.any((r) => r[0] == rule[0])) return [];
+  return [
+    rule,
+    if (lan.isNotEmpty && !lanOn)
+      ...oryxLanRules([rule]).where((l) =>
+          !lan.containsKey('${rule[1]}') && !lan.containsValue(oryxEntry(l))),
+  ];
 }
 
 /// Oryx: 장비 터널을 별도 창 없이 메인 창에서 연다. 화면은 '장비 터널' 탭이 그린다.
@@ -99,7 +124,7 @@ class OryxTunnels extends ChangeNotifier {
       String equipmentId, String peerId, List<List<dynamic>> rules,
       {String? connToken, String loginMethod = ''}) async {
     String entry(List<dynamic> r) =>
-        '127.0.0.${r[0] >> 16}:${r[0] & 0xFFFF}';
+        '127.128.0.${r[0] >> 16}:${r[0] & 0xFFFF}';
     final addrs = rules.map(entry).toSet();
     final lanRules = isWindows ? oryxLanRules(rules) : <List<dynamic>>[];
     final lan = {
@@ -117,7 +142,8 @@ class OryxTunnels extends ChangeNotifier {
       await Future.delayed(const Duration(milliseconds: 300));
     }
     bind.mainOryxSetPeerTunnels(id: peerId, json: jsonEncode([...rules, ...lanRules]));
-    final t = OryxTunnel(equipmentId, peerId, addrs, FFI(null), lan);
+    final t = OryxTunnel(equipmentId, peerId, addrs, FFI(null), lan)
+      ..rules = rules;
     _open[equipmentId] = t;
     _shown = '';
     t.ffi.start(peerId,
@@ -127,6 +153,26 @@ class OryxTunnels extends ChangeNotifier {
         forceRelay: _relayNext.remove(peerId));
     _poll ??=
         Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
+    notifyListeners();
+  }
+
+  /// 터널이 열려 있으면 끊지 않고 기기 하나를 더 연다.
+  void addRule(String equipmentId, List<dynamic> rule) {
+    final t = _open[equipmentId];
+    if (t == null) return;
+    final added =
+        oryxRulesToAdd(t.rules, t.lan, rule, lanOn: lanOwner == equipmentId);
+    if (added.isEmpty) return;
+    for (final r in added) {
+      bind.sessionAddPortForward(
+          sessionId: t.ffi.sessionId,
+          localPort: r[0],
+          remoteHost: r[1],
+          remotePort: r[2]);
+    }
+    t.rules = [...t.rules, rule];
+    t.addrs.add(oryxEntry(rule));
+    if (added.length > 1) t.lan['${rule[1]}'] = oryxEntry(added[1]);
     notifyListeners();
   }
 

@@ -21,6 +21,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../utils/multi_window_manager.dart';
+import 'oryx_tab_drag.dart';
 
 const double _kTabBarHeight = kDesktopRemoteTabBarHeight;
 const double _kIconSize = 18;
@@ -1042,6 +1043,11 @@ class _ListView extends StatelessWidget {
                     selectedBorderColor: selectedBorderColor,
                   ),
                 );
+                if (isWindows &&
+                    controller.tabType == DesktopTabType.remoteScreen) {
+                  return OryxTabDrag(
+                      controller: controller, tabKey: tab.key, child: child);
+                }
                 return GestureDetector(
                   onPanStart: (e) {},
                   child: child,

@@ -2100,7 +2100,7 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     key: &str,
     token: &str,
 ) {
-    if let Err(err) = crate::port_forward::listen(
+    if let Err(err) = crate::oryx_tunnel::until_update(crate::port_forward::listen(
         handler.get_id(),
         handler.password.clone(),
         port,
@@ -2111,7 +2111,7 @@ async fn start_one_port_forward<T: InvokeUiSession>(
         handler.lc.clone(),
         remote_host,
         remote_port,
-    )
+    ))
     .await
     {
         handler.on_error(&format!("Failed to listen on {}: {}", port, err));

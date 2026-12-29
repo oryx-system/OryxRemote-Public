@@ -83,6 +83,8 @@ lazy_static::lazy_static! {
 pub mod shortcuts;
 #[cfg(all(windows, feature = "flutter"))]
 pub mod oryx_alt;
+#[cfg(all(windows, feature = "flutter"))]
+mod oryx_snap;
 
 pub mod client {
     use super::*;
@@ -693,7 +695,14 @@ fn start_grab_loop() {
                 return None;
             }
 
-            let res = if KEYBOARD_HOOKED.load(Ordering::SeqCst) {
+            #[cfg(all(windows, feature = "flutter"))]
+            let local = oryx_snap::intercept(&event);
+            #[cfg(not(all(windows, feature = "flutter")))]
+            let local: Option<bool> = None;
+
+            let res = if let Some(pass) = local {
+                pass.then(|| event)
+            } else if KEYBOARD_HOOKED.load(Ordering::SeqCst) {
                 client::process_event(&get_keyboard_mode(), &event, None);
                 if is_press {
                     None

@@ -39,6 +39,7 @@ cfg_if! {
 }
 
 pub mod codec;
+pub mod oryx_sharp;
 pub mod convert;
 #[cfg(feature = "hwcodec")]
 pub mod hwcodec;
