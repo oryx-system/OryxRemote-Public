@@ -89,6 +89,8 @@ pub async fn listen(
         }
     }
     let listener = tcp::new_listener(crate::oryx::tunnel_bind_addr(port), true).await?;
+    #[cfg(windows)]
+    crate::oryx_tunnel::keep_from_children(&listener);
     let addr = listener.local_addr()?;
     let _listening = crate::oryx_tunnel::listening(addr);
     log::info!("listening on port {:?}", addr);
@@ -103,6 +105,8 @@ pub async fn listen(
     loop {
         tokio::select! {
             Ok((forward, addr)) = listener.accept() => {
+                #[cfg(windows)]
+                crate::oryx_tunnel::keep_from_children(&forward);
                 log::info!("new connection from {:?}", addr);
                 // A multiplexed window takes the connection on the mapping's
                 // tunnel, or probes for one on its first accept. Everything

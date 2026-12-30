@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Directory;
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -46,6 +45,7 @@ import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
 import 'platform_model.dart';
+import 'oryx_capture_path.dart';
 import 'oryx_cursor.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -508,22 +508,25 @@ class FfiModel with ChangeNotifier {
     String? oryxFieldPath;
     if (msg.startsWith(kOryxCaptureSavedPrefix)) {
       oryxFieldPath = msg.substring(kOryxCaptureSavedPrefix.length);
-      if (bind.mainGetLocalOption(key: kOryxOptionCaptureAutoSave) == 'Y') {
+      if (oryxCaptureAutoSave()) {
         // 제어 PC에도 자동 저장: 같은 파일명으로 제어 PC 캡처 폴더에 저장한다.
         Future.delayed(Duration.zero, () async {
-          final dir = oryxLocalCaptureDir();
-          final name = oryxFieldPath!.split(RegExp(r'[\\/]')).last;
-          try {
-            await Directory(dir).create(recursive: true);
-          } catch (_) {}
           final copied = await _oryxCopyCapture(sessionId);
-          final res = await bind.sessionHandleScreenshot(
-              sessionId: sessionId, action: '0:$dir\\$name');
+          var path = '';
+          String res;
+          try {
+            path = await oryxLocalCapturePath(
+                oryxLocalCaptureDir(), oryxFieldPath!, DateTime.now());
+            res = await bind.sessionHandleScreenshot(
+                sessionId: sessionId, action: '0:$path');
+          } catch (e) {
+            res = e.toString();
+          }
           if (res.isNotEmpty) {
             msgBox(sessionId, 'custom-nook-nocancel-hasclose-error',
                 'Take screenshot', res, '', dialogManager);
           } else {
-            oryxShowToast('${translate('oryx-capture-saved-both')}$copied\n$name');
+            oryxShowToast('${translate('oryx-capture-saved-both')}$copied\n$path');
           }
         });
         return;

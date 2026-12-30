@@ -4346,3 +4346,9 @@ String oryxLocalCaptureDir() {
   final v = bind.mainGetLocalOption(key: kOryxOptionCaptureLocalDir);
   return v.isEmpty ? kOryxDefaultCaptureDir : v;
 }
+
+/// 원격 캡처를 제어 PC에도 저장할지. 윈도우는 끄지 않았으면('N') 저장한다.
+bool oryxCaptureAutoSave() {
+  final v = bind.mainGetLocalOption(key: kOryxOptionCaptureAutoSave);
+  return v.isEmpty ? isWindows : v == 'Y';
+}

@@ -3682,11 +3682,10 @@ class _CaptureState extends State<_Capture> {
         _OptionCheckBox(context, 'oryx-capture-autosave',
             kOryxOptionCaptureAutoSave,
             isServer: false,
-            // 빈 값은 꺼짐. 공용 규칙(option2bool)을 쓰지 않는다.
-            optGetter: () =>
-                bind.mainGetLocalOption(key: kOryxOptionCaptureAutoSave) == 'Y',
+            // 공용 규칙(option2bool)을 쓰지 않는다.
+            optGetter: oryxCaptureAutoSave,
             optSetter: (k, v) =>
-                bind.mainSetLocalOption(key: k, value: v ? 'Y' : '')),
+                bind.mainSetLocalOption(key: k, value: v ? 'Y' : 'N')),
         dirRow('oryx-local-capture-dir', localDir,
             (v) => bind.mainSetLocalOption(
                 key: kOryxOptionCaptureLocalDir, value: v)),

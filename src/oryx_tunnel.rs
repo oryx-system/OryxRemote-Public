@@ -190,6 +190,19 @@ async fn close_when_staged(
     }
 }
 
+/// 오릭스가 띄우는 다른 프로그램이 이 소켓을 물려받지 않게 한다. 물려받으면 오릭스가 터널을 닫거나
+/// 꺼져도 그 프로그램이 끝날 때까지 입구가 풀리지 않는다.
+#[cfg(windows)]
+pub fn keep_from_children(socket: &impl std::os::windows::io::AsRawSocket) {
+    use windows::Win32::Foundation::{
+        SetHandleInformation, HANDLE, HANDLE_FLAGS, HANDLE_FLAG_INHERIT,
+    };
+    let handle = HANDLE(socket.as_raw_socket() as _);
+    if let Err(e) = unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) } {
+        log::warn!("Oryx: tunnel socket stays inheritable: {e}");
+    }
+}
+
 /// 그 입구를 이미 쓰고 있는 다른 프로그램의 이름. Windows에서는 그대로 열어도 오류가 나지 않고
 /// 접속만 그 프로그램으로 가므로, 열기 전에 확인한다.
 #[cfg(windows)]
@@ -307,6 +320,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oryx-staged-{}", std::process::id()));
         let l = TcpListener::bind("127.128.0.250:0").await.unwrap();
         let addr = l.local_addr().unwrap();
+        keep_from_children(&l);
         let tunnel = async move {
             loop {
                 l.accept().await?;
@@ -321,6 +335,34 @@ mod tests {
         std::fs::remove_dir(&dir).unwrap();
         assert!(res.unwrap().unwrap().is_err());
         assert!(TcpListener::bind(addr).await.is_ok());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_program_started_by_oryx_does_not_hold_the_entry() {
+        let l = TcpListener::bind("127.128.0.252:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        keep_from_children(&l);
+        let program = TcpStream::connect(addr).await.unwrap();
+        let (conn, _) = l.accept().await.unwrap();
+        keep_from_children(&conn);
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        drop((l, conn));
+        let mut buf = [0u8; 1];
+        let closed = tokio::time::timeout(Duration::from_secs(2), async {
+            let mut program = program;
+            program.read(&mut buf).await
+        })
+        .await;
+        let reopened = TcpListener::bind(addr).await;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(closed.is_ok(), "the connection stayed open");
+        assert!(reopened.is_ok(), "the entry stayed taken");
     }
 
     #[cfg(windows)]
