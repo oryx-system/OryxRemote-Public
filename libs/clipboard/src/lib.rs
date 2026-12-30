@@ -23,11 +23,13 @@ use thiserror::Error;
 ))]
 pub mod context_send;
 #[cfg(target_os = "windows")]
-mod oryx_ahead;
+pub mod oryx_ahead;
 #[cfg(target_os = "windows")]
 mod oryx_pack;
 #[cfg(target_os = "windows")]
 pub mod oryx_relay;
+#[cfg(target_os = "windows")]
+mod oryx_stage;
 pub mod platform;
 #[cfg(any(
     target_os = "windows",

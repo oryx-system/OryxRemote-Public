@@ -116,3 +116,25 @@ pub fn set_clipboard_files(paths: &[String]) -> Result<(), String> {
         Err("not supported".to_owned())
     }
 }
+
+/// 원격 PC에서 복사한 파일을 붙여넣기 전에 미리 받는다. 현장에 있는 사람이 복사한 것까지 받지 않도록
+/// 이 PC에서 방금 키보드나 마우스를 썼을 때만 한다.
+#[cfg(windows)]
+pub fn receive_ahead(conn_id: i32, list: &clipboard::ClipboardFile) {
+    use winapi::um::{
+        sysinfoapi::GetTickCount,
+        winuser::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    const RECENT_MS: u32 = 5000;
+    let mut last = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let recent = unsafe {
+        GetLastInputInfo(&mut last) != 0
+            && GetTickCount().wrapping_sub(last.dwTime) < RECENT_MS
+    };
+    if recent {
+        clipboard::oryx_ahead::copied(conn_id, list);
+    }
+}

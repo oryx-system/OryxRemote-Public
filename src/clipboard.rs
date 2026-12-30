@@ -27,6 +27,9 @@ pub fn is_sync_clipboard_between_sessions_enabled() -> bool {
 
 // This format is used to store the flag in the clipboard.
 const RUSTDESK_CLIPBOARD_OWNER_FORMAT: &'static str = "dyn.com.rustdesk.owner";
+/// Oryx: `ClipboardSide::Client`가 넣었다는 표시와 같은 값.
+#[cfg(windows)]
+pub const ORYX_CLIENT_MARKER: (&str, &[u8]) = (RUSTDESK_CLIPBOARD_OWNER_FORMAT, &[0b10]);
 
 // Add special format for Excel XML Spreadsheet
 const CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET: &'static str = "XML Spreadsheet";

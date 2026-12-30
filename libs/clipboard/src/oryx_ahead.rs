@@ -5,8 +5,10 @@
 
 use crate::{
     oryx_pack::{self, PACK},
+    oryx_stage::{Ask, Stage},
     send_data, ClipboardFile, CliprdrError,
 };
+use hbb_common::{allow_err, log};
 use std::{
     collections::VecDeque,
     sync::Mutex,
@@ -15,7 +17,11 @@ use std::{
 
 const CB_RESPONSE_OK: i32 = 1;
 const CB_RESPONSE_FAIL: i32 = 2;
+const FILECONTENTS_SIZE: i32 = 1;
 const FILECONTENTS_RANGE: i32 = 2;
+const DESCRIPTOR_FORMAT: &str = "FileGroupDescriptorW";
+/// 상대가 목록을 기다리는 시간(context_send.rs)과 같다.
+const LIST_WAIT: Duration = Duration::from_secs(30);
 /// 같은 연결로 원격 화면도 오간다. 조각이 작아야 화면이 그 사이에 끼어들 수 있다.
 const BLOCK: usize = 256 * 1024;
 const MIN_WINDOW: usize = 2;
@@ -39,6 +45,8 @@ struct List {
     id: i32,
     /// 폴더와 빈 파일은 청할 것이 없어 0이다.
     sizes: Vec<u64>,
+    /// 목록에 번호를 매기는 버전이 보냈다. 크기도 모두 적혀 있다.
+    stamped: bool,
     /// 탐색기가 읽고 있는 파일.
     reading: usize,
     /// 압축해 달라고 할 수 있는지 물어본 번호와 그 답.
@@ -204,11 +212,23 @@ impl Stream {
     }
 }
 
+/// 답을 기다리는 목록 요청.
+struct Asking {
+    conn: i32,
+    format: i32,
+    /// 미리 받으려고 청했다. 답을 탐색기에게 주면 안 된다.
+    own: bool,
+    sent: Instant,
+}
+
 #[derive(Default)]
 struct Ahead {
     streams: Vec<Stream>,
     lists: Vec<List>,
     next_id: i32,
+    /// 연결마다 하나.
+    stages: Vec<Stage>,
+    asking: Vec<Asking>,
 }
 
 lazy_static::lazy_static! {
@@ -232,6 +252,7 @@ impl Ahead {
             conn,
             id: list_id(data),
             sizes,
+            stamped: data[8..24].iter().any(|b| *b != 0),
             reading: 0,
             asked,
             pack: false,
@@ -290,6 +311,10 @@ impl Ahead {
             return Ok(());
         };
         let list = &self.lists[l];
+        let stage = self.stages.iter().find(|s| s.conn == conn && s.id == list.id);
+        if stage.map_or(false, |s| s.stream().is_some()) {
+            return Ok(());
+        }
         let size = |i: usize| list.sizes.get(i).copied().unwrap_or(0) as usize;
         let (mut last, mut files, mut asked) = (list.reading, 0, 0);
         for s in &self.streams {
@@ -307,7 +332,7 @@ impl Ahead {
             if files >= MAX_FILES || asked >= list.window * BLOCK {
                 break;
             }
-            if size(i) > 0 {
+            if size(i) > 0 && !stage.map_or(false, |s| s.has(i)) {
                 files += 1;
                 asked += size(i).min(BLOCK);
                 wanted.push(i);
@@ -348,9 +373,105 @@ impl Ahead {
     }
 }
 
+impl Ahead {
+    fn stage(&mut self, conn: i32, own: bool) {
+        let Some((id, sizes)) = self
+            .lists
+            .iter()
+            .find(|l| l.conn == conn && l.stamped)
+            .map(|l| (l.id, &l.sizes))
+        else {
+            return;
+        };
+        if !self.stages.iter().any(|s| s.conn == conn && s.id == id) {
+            let stage = Stage::new(conn, id, sizes);
+            self.drop_stage(conn);
+            self.stages.extend(stage);
+        }
+        if own {
+            let stream = self.new_id();
+            if let Some(s) = self.stages.iter_mut().find(|s| s.conn == conn) {
+                s.start(stream);
+            }
+            self.fetch(conn);
+        }
+    }
+
+    fn drop_stage(&mut self, conn: i32) {
+        if let Some(i) = self.stages.iter().position(|s| s.conn == conn) {
+            self.stop_fetch(i);
+            self.stages.remove(i);
+        }
+    }
+
+    /// 미리 받기를 그만두고, 탐색기가 기다리던 것은 지금까지의 방식으로 청한다.
+    fn stop_fetch(&mut self, i: usize) {
+        let (conn, id) = (self.stages[i].conn, self.stages[i].id);
+        if let Some((reader, ask)) = self.stages[i].stop() {
+            let i = self.open(conn, reader, ask.index as i32, (true, id));
+            let stream = &mut self.streams[i];
+            let asks = stream.read(ask.pos, ask.size);
+            allow_err!(stream.send(asks));
+        }
+    }
+
+    /// 미리 받을 다음 조각들을 청한다. 탐색기가 직접 받는 중이면 기다린다.
+    fn fetch(&mut self, conn: i32) {
+        if self.streams.iter().any(|s| {
+            s.conn == conn && s.reader.is_some() && (s.want.is_some() || !s.waiting.is_empty())
+        }) {
+            return;
+        }
+        let Some(i) = self.stages.iter().position(|s| s.conn == conn) else {
+            return;
+        };
+        let Some(stream_id) = self.stages[i].stream() else {
+            return;
+        };
+        let id = self.stages[i].id;
+        let pack = self
+            .lists
+            .iter()
+            .any(|l| l.conn == conn && l.id == id && l.pack);
+        for ask in self.stages[i].asks(BLOCK) {
+            let sent = send_data(
+                conn,
+                ClipboardFile::FileContentsRequest {
+                    stream_id,
+                    list_index: ask.index as i32,
+                    dw_flags: FILECONTENTS_RANGE | if pack { PACK } else { 0 },
+                    n_position_low: ask.pos as u32 as i32,
+                    n_position_high: (ask.pos >> 32) as u32 as i32,
+                    cb_requested: ask.size as i32,
+                    have_clip_data_id: true,
+                    clip_data_id: id,
+                },
+            );
+            if sent.is_err() {
+                self.stop_fetch(i);
+                return;
+            }
+        }
+    }
+
+    /// 탐색기에게 준 `i`번 스트림의 답을 다음에 또 붙여넣을 때를 위해 둔다.
+    fn keep(&mut self, i: usize, answer: &Option<Answer>) {
+        let s = &self.streams[i];
+        let Some((CB_RESPONSE_OK, data)) = answer else {
+            return;
+        };
+        if let Some(stage) = self
+            .stages
+            .iter_mut()
+            .find(|g| g.conn == s.conn && s.list_id == (true, g.id))
+        {
+            stage.write(s.list_index as usize, s.pos - data.len() as u64, data);
+        }
+    }
+}
+
 /// 윈도우의 FILEGROUPDESCRIPTORW에서 파일마다의 크기.
 fn sizes(data: &[u8]) -> Option<Vec<u64>> {
-    const FD_FILESIZE: u32 = 0x40;
     const DIRECTORY: u32 = 0x10;
     let files = data.get(4..)?;
     if files.is_empty() || files.len() % DESCRIPTOR != 0 {
@@ -358,10 +479,12 @@ fn sizes(data: &[u8]) -> Option<Vec<u64>> {
     }
     let sizes = files.chunks_exact(DESCRIPTOR).map(|d| {
         let u32_at = |at: usize| u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
-        if u32_at(0) & FD_FILESIZE == 0 || u32_at(36) & DIRECTORY != 0 {
+        let size = (u32_at(64) as u64) << 32 | u32_at(68) as u64;
+        // wf_cliprdr.c는 크기를 적으면서 FD_FILESIZE를 켜지 않는다. 크기를 못 읽었으면 0xFFFFFFFF다.
+        if u32_at(36) & DIRECTORY != 0 || size as u32 == u32::MAX {
             return 0;
         }
-        (u32_at(64) as u64) << 32 | u32_at(68) as u64
+        size
     });
     Some(sizes.collect())
 }
@@ -373,13 +496,56 @@ fn list_id(data: &[u8]) -> i32 {
     }) as i32
 }
 
-/// 붙여넣을 파일 목록이 왔다.
-pub(crate) fn list(conn: i32, data: &[u8]) {
+/// 원격 PC에서 복사했다. 파일이면 붙여넣기 전에 미리 받는다.
+pub fn copied(conn: i32, list: &ClipboardFile) {
+    let ClipboardFile::FormatList { format_list } = list else {
+        return;
+    };
+    if let Some((id, _)) = format_list.iter().find(|f| f.1 == DESCRIPTOR_FORMAT) {
+        allow_err!(ask_list(conn, *id, true));
+    } else {
+        AHEAD.lock().unwrap().drop_stage(conn);
+    }
+}
+
+/// 답은 청한 차례대로 온다. 보내는 차례와 `asking`의 차례가 같도록 잠근 채로 보낸다.
+pub(crate) fn ask_list(conn: i32, format: i32, own: bool) -> Result<(), CliprdrError> {
     let mut ahead = AHEAD.lock().unwrap();
+    let clip = ClipboardFile::FormatDataRequest {
+        requested_format_id: format,
+    };
+    send_data(conn, clip)?;
+    ahead.asking.push(Asking {
+        conn,
+        format,
+        own,
+        sent: Instant::now(),
+    });
+    Ok(())
+}
+
+/// 붙여넣을 파일 목록이 왔다. 미리 받으려고 청한 것이면 true이고, 탐색기에게 주면 안 된다.
+pub(crate) fn list(conn: i32, data: &[u8]) -> bool {
+    let mut ahead = AHEAD.lock().unwrap();
+    let asking = &mut ahead.asking;
+    asking.retain(|a| a.sent.elapsed() < LIST_WAIT);
+    let first = asking.iter().position(|a| a.conn == conn);
+    let mut own = false;
+    if let Some(first) = first.map(|i| asking.remove(i)) {
+        own = first.own;
+        // 탐색기도 같은 것을 기다리면 먼저 온 답을 준다.
+        let same = |a: &&mut Asking| a.conn == conn && a.format == first.format && !a.own;
+        if let Some(a) = asking.iter_mut().find(same).filter(|_| own) {
+            a.own = true;
+            own = false;
+        }
+    }
     if let Some(asked) = ahead.list(conn, data) {
         // 답이 없으면 압축하지 않을 뿐이다.
         let _ = oryx_pack::ask(conn, asked, list_id(data));
+        ahead.stage(conn, own);
     }
+    own
 }
 
 /// 연결이 끝났다.
@@ -387,10 +553,30 @@ pub(crate) fn forget(conn: i32) {
     let mut ahead = AHEAD.lock().unwrap();
     ahead.streams.retain(|s| s.conn != conn);
     ahead.lists.retain(|l| l.conn != conn);
+    ahead.stages.retain(|s| s.conn != conn);
+    ahead.asking.retain(|a| a.conn != conn);
 }
 
 /// 탐색기의 요청 대신 필요한 요청을 보낸다. 미리 받아 둔 것으로 되면 답을 돌려준다.
 pub(crate) fn request(conn: i32, clip: ClipboardFile) -> Result<Option<Answer>, CliprdrError> {
+    if let ClipboardFile::FileContentsRequest {
+        list_index,
+        dw_flags: FILECONTENTS_SIZE,
+        have_clip_data_id: true,
+        clip_data_id,
+        ..
+    } = &clip
+    {
+        let ahead = AHEAD.lock().unwrap();
+        if let Some(size) = ahead
+            .lists
+            .iter()
+            .find(|l| l.conn == conn && l.id == *clip_data_id && l.stamped)
+            .and_then(|l| l.sizes.get(*list_index as u32 as usize))
+        {
+            return Ok(Some((CB_RESPONSE_OK, size.to_le_bytes().to_vec())));
+        }
+    }
     let ClipboardFile::FileContentsRequest {
         stream_id,
         list_index,
@@ -413,9 +599,27 @@ pub(crate) fn request(conn: i32, clip: ClipboardFile) -> Result<Option<Answer>, 
     {
         l.reading = list_index as u32 as usize;
     }
+    let pos = (n_position_high as u32 as u64) << 32 | n_position_low as u32 as u64;
+    if let Some(s) = ahead
+        .stages
+        .iter_mut()
+        .find(|s| s.conn == conn && list_id == (true, s.id))
+    {
+        let ask = Ask {
+            index: list_index as u32 as usize,
+            pos,
+            size: cb_requested as u32 as usize,
+        };
+        if let Some(data) = s.read(ask) {
+            return Ok(Some((CB_RESPONSE_OK, data)));
+        }
+        if s.wait_for(stream_id, ask) {
+            ahead.fetch(conn);
+            return Ok(None);
+        }
+    }
     let i = ahead.open(conn, stream_id, list_index, list_id);
     let stream = &mut ahead.streams[i];
-    let pos = (n_position_high as u32 as u64) << 32 | n_position_low as u32 as u64;
     // 보내는 차례가 `waiting`의 차례와 같아야 하므로 잠근 채로 보낸다.
     let asks = stream.read(pos, cb_requested as u32 as usize);
     if let Err(e) = stream.send(asks) {
@@ -423,6 +627,7 @@ pub(crate) fn request(conn: i32, clip: ClipboardFile) -> Result<Option<Answer>, 
         return Err(e);
     }
     let answer = stream.answer();
+    ahead.keep(i, &answer);
     // 연결이 끊겨 못 보내면 탐색기의 다음 요청이 같은 까닭으로 실패한다.
     let _ = ahead.next_files(conn, list_id);
     Ok(answer)
@@ -450,6 +655,20 @@ pub(crate) fn response(
         }
         return None;
     }
+    if let Some(i) = ahead
+        .stages
+        .iter()
+        .position(|s| s.conn == conn && s.stream() == Some(stream_id))
+    {
+        let data = oryx_pack::unpack(flags, data).filter(|_| flags & !PACK == CB_RESPONSE_OK);
+        if !ahead.stages[i].arrive(data, QUEUE_GROW, QUEUE_SHRINK) {
+            ahead.stop_fetch(i);
+            return None;
+        }
+        let answer = ahead.stages[i].answer();
+        ahead.fetch(conn);
+        return answer.map(|(reader, data)| (reader, (CB_RESPONSE_OK, data)));
+    }
     let Some(i) = ahead
         .streams
         .iter()
@@ -466,7 +685,9 @@ pub(crate) fn response(
         stream.done = true;
     }
     let (reader, list_id) = (stream.reader, stream.list_id);
+    ahead.keep(i, &answer);
     let _ = ahead.next_files(conn, list_id);
+    ahead.fetch(conn);
     Some((reader?, answer?))
 }
 
@@ -548,7 +769,7 @@ mod tests {
         let mut names = 4u32.to_le_bytes().to_vec();
         for (attributes, size) in [(0x80u32, 5u32), (0x10, 0), (0x80, 0), (0x80, 40_000)] {
             let mut d = vec![0; DESCRIPTOR];
-            d[..4].copy_from_slice(&0x4044u32.to_le_bytes());
+            d[..4].copy_from_slice(&0x4024u32.to_le_bytes());
             d[36..40].copy_from_slice(&attributes.to_le_bytes());
             d[68..72].copy_from_slice(&size.to_le_bytes());
             names.extend(d);
@@ -598,6 +819,93 @@ mod tests {
             assert!(requested(&mut rx).is_empty());
         }
         drop(rx);
+        crate::remove_channel_by_conn_id(conn);
+    }
+
+    #[test]
+    fn copied_files_are_received_before_the_paste() {
+        let (conn, rx) = crate::get_rx_cliprdr_client("oryx-ahead-copied");
+        let mut rx = rx.try_lock().unwrap();
+        let old: Vec<u8> = (0..700_001u32).map(|i| (i * 7 + i / 251) as u8).collect();
+        let new: Vec<u8> = old.iter().map(|b| b ^ 0x5a).collect();
+        let names = |stamp: u8| {
+            let mut d = vec![0; DESCRIPTOR];
+            // wf_cliprdr.c가 보내는 그대로 FD_FILESIZE(0x40)는 켜지 않는다.
+            d[..4].copy_from_slice(&0x4024u32.to_le_bytes());
+            d[4..20].fill(stamp);
+            d[36..40].copy_from_slice(&0x80u32.to_le_bytes());
+            d[68..72].copy_from_slice(&(old.len() as u32).to_le_bytes());
+            [1u32.to_le_bytes().to_vec(), d].concat()
+        };
+        // 원격 PC처럼 답하고, 파일 내용을 몇 번 청했는지 돌려준다.
+        let mut serve = |file: &[u8], fail_first: bool| {
+            let (mut asks, mut answers) = (0, vec![]);
+            while let Ok(clip) = rx.try_recv() {
+                let ClipboardFile::FileContentsRequest {
+                    stream_id,
+                    dw_flags: FILECONTENTS_RANGE,
+                    n_position_low,
+                    cb_requested,
+                    ..
+                } = clip
+                else {
+                    continue;
+                };
+                asks += 1;
+                let from = (n_position_low as usize).min(file.len());
+                let to = (from + cb_requested as usize).min(file.len());
+                let flags = if fail_first && from == 0 && stream_id & OWN != 0 {
+                    CB_RESPONSE_FAIL
+                } else {
+                    CB_RESPONSE_OK
+                };
+                answers.extend(response(conn, stream_id, flags, file[from..to].to_vec()));
+            }
+            (asks, answers)
+        };
+        let read = |names: &[u8], stream_id, pos: usize| {
+            let clip = ClipboardFile::FileContentsRequest {
+                stream_id,
+                list_index: 0,
+                dw_flags: FILECONTENTS_RANGE,
+                n_position_low: pos as i32,
+                n_position_high: 0,
+                cb_requested: 300_000,
+                have_clip_data_id: true,
+                clip_data_id: list_id(names),
+            };
+            request(conn, clip).unwrap()
+        };
+        let copy = ClipboardFile::FormatList {
+            format_list: vec![(7, DESCRIPTOR_FORMAT.to_owned())],
+        };
+
+        copied(conn, &copy);
+        assert!(list(conn, &names(1)));
+        assert_eq!(serve(&old, false).0, 3);
+        for stream_id in [1, 2] {
+            ask_list(conn, 7, false).unwrap();
+            assert!(!list(conn, &names(1)));
+            for pos in (0..old.len()).step_by(300_000) {
+                let part = old[pos..].iter().copied().take(300_000).collect();
+                assert!(read(&names(1), stream_id, pos) == Some((CB_RESPONSE_OK, part)));
+            }
+            assert_eq!(serve(&old, false).0, 0);
+        }
+
+        // 원본이 바뀌었으면 새로 받는다.
+        ask_list(conn, 7, false).unwrap();
+        assert!(!list(conn, &names(2)));
+        assert!(read(&names(2), 3, 0).is_none());
+        let first = (3, (CB_RESPONSE_OK, new[..300_000].to_vec()));
+        assert!(serve(&new, false).1 == [first]);
+
+        // 미리 받다가 실패해도 붙여넣기는 이어진다.
+        copied(conn, &copy);
+        assert!(list(conn, &names(3)));
+        assert!(read(&names(3), 4, 0).is_none());
+        let first = (4, (CB_RESPONSE_OK, new[..300_000].to_vec()));
+        assert!(serve(&new, true).1 == [first]);
         crate::remove_channel_by_conn_id(conn);
     }
 }

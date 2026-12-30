@@ -488,6 +488,14 @@ class FfiModel with ChangeNotifier {
     };
   }
 
+  // Oryx: 캡처를 이 PC의 클립보드에도 넣고, 알림에 덧붙일 문구를 돌려준다.
+  Future<String> _oryxCopyCapture(SessionID sessionId) async {
+    if (!isWindows) return '';
+    final err =
+        await bind.sessionHandleScreenshot(sessionId: sessionId, action: '3');
+    return '\n${translate(err.isEmpty ? 'oryx-capture-copied' : 'oryx-capture-copy-failed')}';
+  }
+
   _handleScreenshot(
       Map<String, dynamic> evt, SessionID sessionId, String peerId) {
     timerScreenshot?.cancel();
@@ -508,13 +516,14 @@ class FfiModel with ChangeNotifier {
           try {
             await Directory(dir).create(recursive: true);
           } catch (_) {}
+          final copied = await _oryxCopyCapture(sessionId);
           final res = await bind.sessionHandleScreenshot(
               sessionId: sessionId, action: '0:$dir\\$name');
           if (res.isNotEmpty) {
             msgBox(sessionId, 'custom-nook-nocancel-hasclose-error',
                 'Take screenshot', res, '', dialogManager);
           } else {
-            oryxShowToast('${translate('oryx-capture-saved-both')}\n$name');
+            oryxShowToast('${translate('oryx-capture-saved-both')}$copied\n$name');
           }
         });
         return;
@@ -522,8 +531,9 @@ class FfiModel with ChangeNotifier {
     }
     // Oryx: 현장 PC에 저장됐으면 묻지 않고 알림만 띄운다.
     if (oryxFieldPath != null) {
-      oryxShowToast(
-          '${translate('oryx-capture-saved-field')}\n${oryxFieldPath.split(RegExp(r'[\\/]')).last}');
+      final name = oryxFieldPath.split(RegExp(r'[\\/]')).last;
+      _oryxCopyCapture(sessionId).then((copied) => oryxShowToast(
+          '${translate('oryx-capture-saved-field')}$copied\n$name'));
       return;
     }
     if (msg.isNotEmpty && oryxFieldPath == null) {

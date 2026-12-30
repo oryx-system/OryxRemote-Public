@@ -694,7 +694,9 @@ pub fn server_clip_file(
             format_data,
         } => {
             log::debug!("server_format_data_response called");
-            crate::oryx_ahead::list(conn_id, &format_data);
+            if crate::oryx_ahead::list(conn_id, &format_data) {
+                return ret;
+            }
             ret = server_format_data_response(context, conn_id, msg_flags, format_data);
             log::debug!(
                 "server_format_data_response called, conn_id {}, msg_flags: {}, return {}",
@@ -1187,15 +1189,12 @@ extern "C" fn client_format_data_request(
         conn_id = (*format_data_request).connID as i32;
         requested_format_id = (*format_data_request).requestedFormatId as i32;
     }
-    let data = ClipboardFile::FormatDataRequest {
-        requested_format_id,
-    };
     log::debug!(
         "client_format_data_request called, conn_id: {}, requested_format_id: {}",
         conn_id,
         requested_format_id
     );
-    match send_data(conn_id, data) {
+    match crate::oryx_ahead::ask_list(conn_id, requested_format_id, false) {
         Ok(_) => 0,
         Err(e) => {
             log::error!("failed to send format data request: {:?}", e);

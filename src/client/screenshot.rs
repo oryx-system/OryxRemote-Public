@@ -98,7 +98,23 @@ pub fn set_screenshot(data: bytes::Bytes) {
     SCREENSHOT.lock().unwrap().set_screenshot(data);
 }
 
+/// Oryx: 받은 캡처를 이 PC의 클립보드에 그림으로 넣는다. 이어서 파일로도 저장할 수 있게 데이터는 남겨 둔다.
+#[cfg(windows)]
+fn copy_as_image() -> ResultType<()> {
+    let Some(data) = SCREENSHOT.lock().unwrap().data.clone() else {
+        hbb_common::bail!("No cached screenshot");
+    };
+    crate::oryx_capture_clip::set_png(&data, crate::clipboard::ORYX_CLIENT_MARKER)
+}
+
 pub fn handle_screenshot(action: String) -> String {
+    #[cfg(windows)]
+    if action == "3" {
+        return copy_as_image().err().map_or_else(String::new, |e| {
+            hbb_common::log::error!("Oryx: 캡처를 클립보드에 넣지 못함: {e}");
+            e.to_string()
+        });
+    }
     SCREENSHOT.lock().unwrap().handle_screenshot(action)
 }
 

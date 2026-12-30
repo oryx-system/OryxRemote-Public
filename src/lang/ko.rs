@@ -871,6 +871,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("oryx-capture-autosave", "원격 화면 캡처를 제어 PC에도 자동 저장"),
         ("oryx-capture-saved-field", "현장 PC에 원본 해상도로 저장했습니다."),
         ("oryx-capture-saved-both", "현장 PC와 제어 PC에 저장했습니다."),
+        ("oryx-capture-copied", "이 PC의 클립보드에도 복사했습니다. Ctrl+V로 붙여 넣으세요."),
+        ("oryx-capture-copy-failed", "이 PC의 클립보드에는 복사하지 못했습니다. 다시 캡처해 주세요."),
         ("Connection test", "연결 테스트"),
         ("Testing...", "확인 중..."),
         ("Server OK", "서버 연결 정상"),

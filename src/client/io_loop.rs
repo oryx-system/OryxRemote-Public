@@ -2874,6 +2874,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         .map_err(|e| e.into())
                 });
                 if let Some(list) = oryx_offer {
+                    crate::oryx_clip::receive_ahead(self.client_conn_id, &list);
                     clipboard::oryx_relay::offer(self.client_conn_id, list);
                 }
             }

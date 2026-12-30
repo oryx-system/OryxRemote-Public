@@ -52,6 +52,8 @@ mod custom_server;
 mod lang;
 pub mod oryx;
 pub mod oryx_clip;
+#[cfg(windows)]
+mod oryx_capture_clip;
 pub mod oryx_dns;
 pub mod oryx_udp;
 pub mod oryx_logs;
