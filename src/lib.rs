@@ -81,6 +81,8 @@ pub mod oryx_history;
 pub mod oryx_privacy;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod oryx_record;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod oryx_record_copy;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod oryx_mobile_stub;
 #[cfg(any(target_os = "android", target_os = "ios"))]

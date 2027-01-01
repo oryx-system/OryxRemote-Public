@@ -882,7 +882,27 @@ message Misc {
     string oryx_port_scan_result = 102;
     // Oryx: zstd-compressed recent logs from the remote PC (reply to oryx_launch "sitelogs").
     bytes oryx_site_logs = 103;
+    // Oryx: a finished recording on the remote PC, pulled chunk by chunk by the controlling side.
+    OryxRecordFile oryx_record_offer = 104;
+    OryxRecordFile oryx_record_data = 105;
+    OryxRecordPull oryx_record_pull = 106;
   }
+}
+
+message OryxRecordFile {
+  uint64 id = 1;
+  string name = 2; // offer only
+  uint64 size = 3; // offer only
+  uint64 offset = 4;
+  bytes data = 5;
+  bool gone = 6; // the file can no longer be read
+}
+
+message OryxRecordPull {
+  uint64 id = 1;
+  uint64 offset = 2;
+  uint32 len = 3;
+  bool done = 4; // saved or not wanted, stop offering it
 }
 
 message VoiceCallRequest {

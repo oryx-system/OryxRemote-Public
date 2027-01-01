@@ -2344,6 +2344,8 @@ impl Connection {
 
     fn on_remote_authorized(&self) {
         self.update_codec_on_login();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::oryx_record_copy::on_login(self.inner.id(), &self.lr.my_id, self.inner.tx.clone());
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         if config::option2bool(
             "allow-remove-wallpaper",
@@ -4137,10 +4139,21 @@ impl Connection {
                     Some(misc::Union::OryxRecordFps(fps)) => {
                         crate::oryx_record::set_requested_fps(fps)
                     }
-                    Some(misc::Union::ClientRecordStatus(status)) => video_service::VIDEO_QOS
-                        .lock()
-                        .unwrap()
-                        .user_record(self.inner.id(), status),
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::OryxRecordPull(pull)) => {
+                        crate::oryx_record_copy::on_pull(self.inner.id(), pull)
+                    }
+                    Some(misc::Union::ClientRecordStatus(status)) => {
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        crate::oryx_record_copy::on_status(
+                            self.inner.id(),
+                            status && self.recording,
+                        );
+                        video_service::VIDEO_QOS
+                            .lock()
+                            .unwrap()
+                            .user_record(self.inner.id(), status)
+                    }
                     #[cfg(windows)]
                     Some(misc::Union::SelectedSid(sid)) => {
                         if let Some(current_process_sid) =
@@ -7223,6 +7236,8 @@ mod raii {
             }
             #[cfg(windows)]
             crate::oryx_draw::on_close(self.0);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            crate::oryx_record_copy::on_close(self.0);
         }
     }
 

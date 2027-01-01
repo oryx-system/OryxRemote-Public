@@ -104,6 +104,8 @@ pub struct Remote<T: InvokeUiSession> {
     sent_close_reason: bool,
     cursor_dedupe: CursorDedupe,
     trusted_device: crate::trusted_devices::client::Session,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    oryx_record_copy: crate::oryx_record_copy::Copier,
 }
 
 #[derive(Default)]
@@ -158,6 +160,8 @@ impl<T: InvokeUiSession> Remote<T> {
             sent_close_reason: false,
             cursor_dedupe: Default::default(),
             trusted_device: Default::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            oryx_record_copy: Default::default(),
         }
     }
 
@@ -2376,6 +2380,21 @@ impl<T: InvokeUiSession> Remote<T> {
                             Err(e) => format!("error: {e}"),
                         };
                         self.handler.msgbox("oryx-site-logs", "", &text, "");
+                    }
+                    // Oryx: 원격 PC에 저장된 녹화를 이 PC로도 가져온다.
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::OryxRecordOffer(file)) => {
+                        let handler = self.handler.clone();
+                        self.oryx_record_copy.on_offer(
+                            file,
+                            self.handler.get_id(),
+                            self.sender.clone(),
+                            move |text| handler.msgbox("oryx-record-copy", "", &text, ""),
+                        );
+                    }
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::OryxRecordData(data)) => {
+                        self.oryx_record_copy.on_data(data)
                     }
                     Some(misc::Union::BackNotification(notification)) => {
                         if !self.handle_back_notification(notification).await {

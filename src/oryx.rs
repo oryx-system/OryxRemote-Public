@@ -79,6 +79,11 @@ pub fn capture_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(if v.is_empty() { DEFAULT_CAPTURE_DIR } else { v })
 }
 
+/// 오늘 날짜 폴더(`2026-12-31`). 캡처와 녹화를 날짜별로 나눈다.
+pub fn capture_day_dir() -> std::path::PathBuf {
+    capture_dir().join(hbb_common::chrono::Local::now().format("%Y-%m-%d").to_string())
+}
+
 /// 캡처·녹화 파일명(지시서 4-5): `20261117_093015_장비명_화면1.png`
 pub fn capture_file_name(display_idx: usize, ext: &str) -> String {
     let ts = hbb_common::chrono::Local::now().format("%Y%m%d_%H%M%S");
@@ -109,7 +114,7 @@ fn screenshot_path(dir: &std::path::Path, display_idx: usize) -> std::path::Path
 
 /// 원본 해상도 무손실 PNG를 현장 PC 캡처 폴더에 저장하고 전체 경로를 돌려준다.
 pub fn save_capture_png(display_idx: usize, png: &[u8]) -> Result<String, String> {
-    let dir = capture_dir().join(hbb_common::chrono::Local::now().format("%Y-%m-%d").to_string());
+    let dir = capture_day_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = screenshot_path(&dir, display_idx);
     std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;

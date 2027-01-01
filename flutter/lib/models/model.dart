@@ -937,6 +937,31 @@ class FfiModel with ChangeNotifier {
         type, title, text, dialogManager, sessionId, peerId, sessions);
   }
 
+  Timer? _oryxRecordCopyTimer;
+
+  /// Oryx: 녹화 파일을 원격 PC에서 가져오는 상태(src/oryx_record_copy.rs의 "start|이름|크기" 등).
+  void _oryxOnRecordCopy(String text) {
+    final parts = text.split('|');
+    _oryxRecordCopyTimer?.cancel();
+    if (parts[0] == 'start') {
+      // 금방 끝나는 짧은 녹화는 끝났을 때만 알린다.
+      final mb = (int.tryParse(parts.last) ?? 0) / (1 << 20);
+      _oryxRecordCopyTimer = Timer(
+          const Duration(seconds: 3),
+          () => oryxShowToast(
+              translate('oryx-record-copying')
+                  .replaceAll('{}', '${mb.toStringAsFixed(1)} MB'),
+              timeout: const Duration(seconds: 6)));
+      return;
+    }
+    final ok = parts[0] == 'done';
+    // '원격 PC에 저장' 알림과 겹치지 않게 그 위에 띄운다.
+    oryxShowToast(
+        '${translate(ok ? 'oryx-record-copied' : 'oryx-record-copy-failed')}\n${parts.skip(1).join('|')}',
+        timeout: const Duration(seconds: 5),
+        alignment: const Alignment(0.0, 0.5));
+  }
+
   /// Handle the message box event based on [evt] and [id].
   /// Oryx: 현장 PC가 보낸 장비 포트 찾기 결과(JSON). 포트 찾기 창이 듣고 있다.
   final oryxPortScanResult = ValueNotifier<String?>(null);
@@ -951,6 +976,10 @@ class FfiModel with ChangeNotifier {
     }
     if (evt['type'] == 'oryx-site-logs') {
       oryxSiteLogsResult.value = evt['text'];
+      return;
+    }
+    if (evt['type'] == 'oryx-record-copy') {
+      _oryxOnRecordCopy(evt['text'] as String);
       return;
     }
     if (oryxTunnels.onMsg(parent.target, evt)) return;
@@ -4159,7 +4188,7 @@ class RecordingModel with ChangeNotifier {
         ));
   }
 
-  /// 녹화는 원격 PC가 원본으로 저장한다(제어 PC에는 남기지 않는다). 저장됐다고 알린다.
+  /// 녹화는 원격 PC가 원본으로 저장한다. 제어 PC로는 이어서 자동 복사된다(src/oryx_record_copy.rs).
   Future<void> _oryxSaveRecording() async {
     oryxShowToast(translate('oryx-record-saved-remote'));
   }

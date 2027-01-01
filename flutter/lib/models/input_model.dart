@@ -1371,10 +1371,10 @@ class InputModel {
   /// Send key stroke event.
   /// [down] indicates the key's state(down or up).
   /// [press] indicates a click event(down and up).
-  void inputKey(String name, {bool? down, bool? press}) {
+  Future<void> inputKey(String name, {bool? down, bool? press}) async {
     if (!keyboardPerm) return;
     if (isViewCamera) return;
-    bind.sessionInputKey(
+    await bind.sessionInputKey(
         sessionId: sessionId,
         name: name,
         down: down ?? false,

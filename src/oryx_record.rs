@@ -256,7 +256,8 @@ fn encode_thread(
     };
     yuv_tx.send(Some((encoder.yuvfmt(), format))).ok();
 
-    let dir = crate::oryx::capture_dir();
+    let began = Instant::now();
+    let dir = crate::oryx::capture_day_dir();
     let (state_tx, state_rx) = std::sync::mpsc::channel();
     let mut recorder = Recorder::new(RecorderContext {
         server: true,
@@ -302,7 +303,10 @@ fn encode_thread(
     };
     let target = dir.join(&final_name);
     match std::fs::rename(&produced, &target) {
-        Ok(()) => log::info!("Oryx 녹화 저장: {} (프레임 {frames})", target.display()),
+        Ok(()) => {
+            log::info!("Oryx 녹화 저장: {} (프레임 {frames})", target.display());
+            crate::oryx_record_copy::on_saved(&target, began);
+        }
         Err(e) => log::warn!("Oryx 녹화 파일 이름 변경 실패 {produced}: {e}"),
     }
     Ok(())

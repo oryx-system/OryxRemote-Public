@@ -19,6 +19,7 @@ import '../../common/widgets/overlay.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/remote_input.dart';
 import '../../models/input_model.dart';
+import '../../models/oryx_hangul_edit.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
@@ -92,6 +93,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   String _value = '';
+  Future<void> _softKeySends = Future.value();
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
@@ -370,6 +372,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
+  // Oryx: 네이티브 호출은 여러 스레드에서 돌아 먼저 부른 것이 나중에 갈 수 있다. 한글은 지우고
+  // 다시 넣으므로 순서가 바뀌면 글자가 틀어진다.
+  void _sendInOrder(Future<void> Function() send) {
+    _softKeySends = _softKeySends
+        .then((_) => send())
+        .catchError((e) => debugPrint('soft key: $e'));
+  }
+
   void _handleNonIOSSoftKeyboardInput(String newValue) {
     var oldValue = _value;
     _value = newValue;
@@ -380,6 +390,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // clipboard
       oldValue = '';
     }
+    final hangul = oryxHangulEdit(oldValue, newValue);
+    if (hangul != null) {
+      _sendInOrder(() async {
+        for (var i = 0; i < hangul.backspaces; i++) {
+          await inputModel.inputKey('VK_BACK');
+        }
+        await bind.sessionInputString(
+            sessionId: sessionId, value: hangul.insert);
+      });
+      return;
+    }
     // This length-only diff assumes the IME appends at the end. If an IME
     // leaves the caret inside paired punctuation, later insertions can replay
     // the closing symbol: "()" -> "(a)" sends ")" instead of "a". This is a
@@ -388,7 +409,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // ?
     } else if (newValue.length < oldValue.length) {
       final char = 'VK_BACK';
-      inputModel.inputKey(char);
+      _sendInOrder(() => inputModel.inputKey(char));
     } else {
       final content = newValue.substring(oldValue.length);
       if (content.length > 1) {
@@ -404,13 +425,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 content == '（）' ||
                 content == '【】')) {
           // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
-          bind.sessionInputString(sessionId: sessionId, value: content);
+          _sendInOrder(() =>
+              bind.sessionInputString(sessionId: sessionId, value: content));
           _openKeyboardUnlocked();
           return;
         }
-        bind.sessionInputString(sessionId: sessionId, value: content);
+        _sendInOrder(() =>
+          bind.sessionInputString(sessionId: sessionId, value: content));
       } else {
-        inputChar(content);
+        _sendInOrder(() => inputChar(content));
       }
     }
   }
@@ -427,7 +450,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
-  void inputChar(String char) {
+  Future<void> inputChar(String char) async {
     if (!inputModel.keyboardInputAllowed) {
       return;
     }
@@ -436,7 +459,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     } else if (char == ' ') {
       char = 'VK_SPACE';
     }
-    inputModel.inputKey(char);
+    await inputModel.inputKey(char);
   }
 
   void openKeyboard() {
